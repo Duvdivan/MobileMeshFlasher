@@ -14,7 +14,7 @@
 
         <TextView android:textAppearance="@style/Type.Heading"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Mesh Flasher" />
+            android:text="Mobile Mesh Flasher" />
         <TextView android:textAppearance="@style/Type.Muted"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Flash and set up mesh radios over USB" />
@@ -73,6 +73,20 @@
                         android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Write address" />
                     <Spinner android:id="@+id/offsetSpinner"
                         android:layout_width="match_parent" android:layout_height="48dp" />
+                    <LinearLayout android:id="@+id/extrasRow" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:orientation="vertical" android:visibility="gone">
+                        <TextView android:textAppearance="@style/Type.Muted"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="Extra files for a full Meshtastic install (optional): the update helper (mt-…-ota.bin or bleota….bin) and the filesystem image (littlefs-….bin). Their places are read from the firmware." />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                            <Button android:id="@+id/addExtraButton" style="@style/Button.Quiet"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Add extra file" />
+                            <Button android:id="@+id/clearExtrasButton" style="@style/Button.Quiet"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Remove extras" />
+                        </LinearLayout>
+                        <TextView android:id="@+id/extrasText" android:textAppearance="@style/Type.Body.Small"
+                            android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" />
+                    </LinearLayout>
                     <CheckBox android:id="@+id/eraseCheck"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:text="Erase the whole flash first (wipes all settings)" />

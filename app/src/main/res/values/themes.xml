@@ -13,7 +13,7 @@
     <color name="yellow_500">#EAB308</color>
     <color name="launcher_background">#111827</color>
 
-    <style name="Theme.MeshFlasher" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.MobileMeshFlasher" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/white</item>
         <item name="colorOnPrimary">@color/gray_900</item>
         <item name="colorPrimaryContainer">@color/gray_700</item>

@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "org.meshflasher.app"
+    namespace = "org.mobilemeshflasher.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.meshflasher.app"
+        applicationId = "org.mobilemeshflasher.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
     buildFeatures {
         viewBinding = true
