@@ -242,7 +242,11 @@ class MainActivity : AppCompatActivity() {
     /** A release zip for many boards is open: ask which board, with a search box, as for choosing a board by hand. */
     private fun askBundleTarget(s: UiState) {
         val targets = s.bundleTargets
-        if (targets == null) { bundleDialog?.dismiss(); bundleDialog = null; return }
+        if (targets == null) {
+            // closed by the app, not by the user backing out: this is not a cancellation
+            bundleDialog?.let { d -> bundleDialog = null; d.setOnDismissListener(null); d.dismiss() }
+            return
+        }
         if (bundleDialog != null) return
         val view = layoutInflater.inflate(R.layout.dialog_board_picker, null)
         val list = view.findViewById<android.widget.ListView>(R.id.boardList)

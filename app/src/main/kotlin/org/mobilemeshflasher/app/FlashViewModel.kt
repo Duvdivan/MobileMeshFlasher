@@ -130,19 +130,24 @@ class FlashViewModel(app: Application) : AndroidViewModel(app) {
     /** Takes the files for [target] out of the open release zip and loads them as if they had been picked by hand. */
     fun chooseBundleTarget(target: String) {
         val opened = bundle ?: return
+        // The question is answered: stop asking at once, before the files are taken out, or the screen
+        // would put the question up again while that is still happening.
+        _state.update { it.copy(bundleTargets = null) }
         viewModelScope.launch {
+            var outcome = "No board chosen from the zip."
             try {
                 val pick = withContext(Dispatchers.IO) { opened.select(target) }
                 _state.update { it.copy(firmware = pick.main, extras = pick.extras) }
                 log("From %s, for %s: %s (%,d bytes): %s".format(opened.name, target, pick.main.name, pick.main.bytes.size, pick.main.kind.label))
                 for (extra in pick.extras) log("  and %s (%,d bytes)".format(extra.name, extra.bytes.size))
                 for (note in pick.notes) log("  Note: $note")
-                status(if (pick.notes.isEmpty()) "Files for $target loaded from the zip." else "Files for $target loaded from the zip, with a note: see the log.", 0)
+                outcome = if (pick.notes.isEmpty()) "Files for $target loaded from the zip." else "Files for $target loaded from the zip, with a note: see the log."
             } catch (e: Exception) {
                 log("Could not take $target from the zip: ${e.message}")
-                status("Could not take $target from the zip: ${e.message}", null)
+                outcome = "Could not take $target from the zip: ${e.message}"
             } finally {
                 withContext(Dispatchers.IO) { closeBundle() }
+                status(outcome, 0)
             }
         }
     }

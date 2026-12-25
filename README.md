@@ -333,6 +333,10 @@ On the owner's phone (2026-12-24):
   left USB and stayed off it until RESET was double-tapped; its drive then reported "WisBlock RAK3401
   Board", OTAFIX 2.3. This is the first bootloader update this app has done on real hardware. The same
   file was then also copied to the drive, and RAK3401 firmware erased-and-flashed, both successfully.
+- **Heltec V4.3, Meshtastic 2.7.26, version 0.9:** the first Meshtastic install on real hardware, from
+  the release zip. The app took the three files for `heltec-v4` out of the 170 MB zip, erased the flash,
+  and wrote and verified each: the firmware at 0x0, the update helper at 0x650000 and the filesystem
+  image at 0xC90000.
 - **Heltec V4 (ESP32-S3, 16 MB), version 0.7.0:** the first ESP32 flash on real hardware. Chip and
   flash size were read from the board, the whole flash erased (51 s), a merged MeshCore companion image
   written at 0x0 (12.7 s) and verified against the file.
@@ -351,8 +355,9 @@ Not yet run on a real board: everything new in 0.8.0 (including the erase progra
 serial-only bootloader mode, the identity key actions, and the wait-for-double-tap after a bootloader
 update), ESP32 boards other than the Heltec V4 (including any with a USB-serial bridge chip), Pico drive copy on a real phone, and Meshtastic's three-file install. Meshtastic's ESP32 install was
 checked against every ESP32 and ESP32-S3 board's own manifest in release 2.7.26 (73 boards), and the
-release zip was opened and a board picked from it in an emulator, but no Meshtastic install has been
-written to a real board yet.
+real release zip was opened and a board picked from it in an emulator. One Meshtastic install has been
+written to a real board (the Heltec V4.3 above); nRF52 and Pico boards have not had Meshtastic
+firmware from this app.
 
 A bootloader update that goes wrong can need a debug probe (SWD) to recover. If a flash or the erase
 step stops part-way, both chip families stay recoverable: the ESP32's ROM bootloader cannot be
