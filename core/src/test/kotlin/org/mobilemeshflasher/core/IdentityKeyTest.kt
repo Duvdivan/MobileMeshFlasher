@@ -62,6 +62,27 @@ class IdentityKeyTest {
         assertEquals(old, fake.privateKey)
     }
 
+    @Test fun `a node on the default 1-byte path hash is advised to change, and the change is one setting`() {
+        val advice = org.mobilemeshflasher.core.meshcore.PathHash
+        val fake = FakeMeshNode()                                      // MeshCore's default: path.hash.mode 0
+        val config = node(fake)
+        val fields = MeshCoreFields.forRole(Role.REPEATER)
+        val field = fields.first { it.key == advice.KEY }
+        assertTrue(advice.isOneByte(config.read(field)))
+        assertEquals(listOf("1", "2"), advice.better.map { it.first })
+        val results = config.write(listOf(field to advice.better[0].first))
+        assertTrue(results.single().ok)
+        assertEquals("set path.hash.mode 1", fake.commands.last())
+        assertTrue(!advice.isOneByte(config.read(field)))
+        // nothing to say about a node that was not read, or one that has no such setting
+        assertTrue(!advice.isOneByte(null))
+        assertTrue(!advice.isOneByte(org.mobilemeshflasher.core.meshcore.Reading.Unsupported))
+        // the advice says what the user asked it to say, and the trade-offs MeshCore documents
+        for (fact in listOf("strongly recommended", "still forwards packets that use 1, 2 or 3-byte", "64 hops", "1.13.0")) {
+            assertTrue(fact in advice.ADVICE, fact)
+        }
+    }
+
     @Test fun `reading the settings never asks for the private key`() {
         val fake = FakeMeshNode()
         node(fake).readAll(MeshCoreFields.forRole(Role.REPEATER))

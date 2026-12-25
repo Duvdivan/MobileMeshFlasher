@@ -116,7 +116,7 @@ object MeshCoreFields {
 
         ConfigField("repeat", "Repeat packets", ROUTING, FieldKind.CHOICE, onOff),
         ConfigField("path.hash.mode", "Path hash size", ROUTING, FieldKind.CHOICE, listOf("0", "1", "2"),
-            hint = "0 = 1 byte, 1 = 2 bytes, 2 = 3 bytes; must match your mesh"),
+            hint = PathHash.NOTE),
         ConfigField("loop.detect", "Loop detection", ROUTING, FieldKind.CHOICE, listOf("off", "minimal", "moderate", "strict")),
         ConfigField("txdelay", "Flood retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),
         ConfigField("direct.txdelay", "Direct retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),

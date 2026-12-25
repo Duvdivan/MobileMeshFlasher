@@ -124,6 +124,7 @@ class ConfigActivity : AppCompatActivity() {
         if (s.connected && s.generation != shownGeneration) {
             shownGeneration = s.generation
             buildForm(s)
+            advisePathHash(s)
         }
     }
 
@@ -154,6 +155,13 @@ class ConfigActivity : AppCompatActivity() {
                 val input = if (field.kind == FieldKind.CHOICE) choice(field, current) else textInput(field, current)
                 inputs[field.key] = input
                 column.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                if (field.kind == FieldKind.CHOICE && field.hint.isNotEmpty()) {
+                    // A list has nowhere to show a hint, so it goes underneath; in amber when the node is on the setting advised against.
+                    column.addView(label(field.hint, R.style.Type_Muted).apply {
+                        textSize = 12f
+                        if (field.key == org.mobilemeshflasher.core.meshcore.PathHash.KEY && org.mobilemeshflasher.core.meshcore.PathHash.isOneByte(reading)) setTextColor(0xFFFBBF24.toInt())
+                    })
+                }
                 if (field.key == "radio") {
                     column.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                         text = "Choose a regional preset"
@@ -254,6 +262,27 @@ class ConfigActivity : AppCompatActivity() {
         dialog.listView.divider = android.graphics.drawable.ColorDrawable(0x33FFFFFF)
         dialog.listView.dividerHeight = dp(1)
         dialog.show()
+    }
+
+    // ---- path hash advice ---------------------------------------------------------------------
+
+    /** The node this advice was last shown for, so each node is asked about once and not after every write. */
+    private var pathHashAdvisedFor: String? = null
+
+    /** A node still on MeshCore's default 1-byte path hash gets a strong nudge towards 2 or 3 bytes. */
+    private fun advisePathHash(s: ConfigState) {
+        val advice = org.mobilemeshflasher.core.meshcore.PathHash
+        val field = s.fields.firstOrNull { it.key == advice.KEY } ?: return
+        if (!advice.isOneByte(s.readings[advice.KEY])) return
+        val node = s.info?.publicKey ?: "unknown node"
+        if (pathHashAdvisedFor == node) return
+        pathHashAdvisedFor = node
+        fun switchTo(value: String) = vm.write(listOf(field to value), restart = false)
+        AlertDialog.Builder(this).setTitle(advice.TITLE).setMessage(advice.ADVICE)
+            .setPositiveButton(advice.better[0].second) { _, _ -> switchTo(advice.better[0].first) }
+            .setNeutralButton(advice.better[1].second) { _, _ -> switchTo(advice.better[1].first) }
+            .setNegativeButton("Keep 1 byte", null)
+            .show()
     }
 
     // ---- identity key --------------------------------------------------------------------------
