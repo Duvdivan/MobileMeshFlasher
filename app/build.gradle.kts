@@ -1,6 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// A release is signed with a key kept outside this repository. The properties file names the keystore and
+// its passwords; without it a release build is left unsigned, so anyone can still build the app.
+val signing = Properties().apply {
+    val path = System.getenv("MOBILEMESHFLASHER_KEYSTORE_PROPERTIES")
+        ?: (System.getProperty("user.home") + "/.mobilemeshflasher/keystore.properties")
+    val file = File(path)
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -11,8 +22,8 @@ android {
         applicationId = "org.mobilemeshflasher.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.9.2"
+        versionCode = 100
+        versionName = "1.0.0"
     }
     buildFeatures {
         viewBinding = true
@@ -23,8 +34,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    signingConfigs {
+        if (signing.containsKey("storeFile")) create("release") {
+            storeFile = File(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (signing.containsKey("storeFile")) signingConfig = signingConfigs.getByName("release")
+        }
     }
 }
 

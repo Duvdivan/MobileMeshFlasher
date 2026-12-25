@@ -163,6 +163,6 @@
             android:text="github.com/Duvdivan/MobileMeshFlasher" />
         <TextView android:textAppearance="@style/Type.Muted" android:textSize="11sp"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Independent, open-source (MIT). Not an official MeshCore, Meshtastic, Heltec or RAK app." />
+            android:text="Independent and open source (MIT). Not affiliated with the MeshCore or Meshtastic projects." />
     </LinearLayout>
 </ScrollView>

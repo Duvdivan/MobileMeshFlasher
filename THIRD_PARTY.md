@@ -1,7 +1,7 @@
 # Third-party material
 
 Mobile Mesh Flasher itself is MIT licensed (see `LICENSE`). It is an independent project and is not an
-official MeshCore, Meshtastic, Heltec or RAK product.
+official MeshCore or Meshtastic product, and is not affiliated with any board maker.
 
 | What | Where | Licence |
 | --- | --- | --- |

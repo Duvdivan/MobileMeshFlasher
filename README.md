@@ -2,6 +2,20 @@
 
 An Android app that writes firmware to LoRa mesh boards over a USB cable, with no computer.
 
+## Install
+
+On the phone, download `MobileMeshFlasher-<version>.apk` from the
+[latest release](https://github.com/Duvdivan/MobileMeshFlasher/releases/latest) and open it. Android asks
+once to allow installs from the browser or file manager you used. It needs Android 8.0 or later and a
+phone that can act as a USB host (nearly all can), plus a USB-C data cable or an OTG adapter.
+
+Releases are signed with one key (certificate SHA-256
+`79:19:EC:AA:77:97:3A:CA:33:2E:62:63:BA:1C:F2:36:7C:A1:35:34:D5:CA:69:7C:30:56:B7:A4:D3:BF:5D:DF`), so
+each new version installs over the last. A build made from source is signed differently and has to be
+uninstalled before a release can be installed, and the other way round.
+
+## What it flashes
+
 | Boards | Chip | Firmware file |
 | --- | --- | --- |
 | ESP32-family boards: Heltec, LilyGo, Seeed Xiao, Elecrow, Station G2 and others | ESP32, S2, S3, C3, C2, C6, H2 | `.bin` (full "merged" or `.factory.bin` image, or app-only update), plus Meshtastic's two extra install files |
@@ -88,7 +102,7 @@ It needs no permissions beyond USB access: no network, no location, no storage. 
 and saved through Android's own file picker.
 
 Mobile Mesh Flasher is an independent project under the MIT licence (`LICENSE`, `THIRD_PARTY.md`). It is not
-an official MeshCore, Meshtastic, Heltec or RAK app. Its look follows meshcore.io.
+affiliated with the MeshCore or Meshtastic projects, or with any board maker. Its look follows meshcore.io.
 
 ## Taking a new board to a deployed node
 
@@ -318,7 +332,13 @@ The reference files in `core/src/test/resources/golden` come from those tools th
 
 ```
 ./gradlew :app:assembleDebug     # needs JDK 17 and the Android SDK (local.properties: sdk.dir=...)
+./gradlew :app:assembleRelease   # the release build; signed if a signing key is configured
 ```
+
+A release build is signed when `~/.mobilemeshflasher/keystore.properties` exists (or the file named by
+`MOBILEMESHFLASHER_KEYSTORE_PROPERTIES`), with `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword`. The project's own key is not in this repository; without a key the release build is left
+unsigned.
 
 ## What has run on real boards
 
@@ -337,6 +357,8 @@ On the owner's phone (2026-12-24):
   the release zip. The app took the three files for `heltec-v4` out of the 170 MB zip, erased the flash,
   and wrote and verified each: the firmware at 0x0, the update helper at 0x650000 and the filesystem
   image at 0xC90000.
+- **The same Heltec V4.3, version 0.9:** flashed back to a merged MeshCore companion image with a full
+  erase, written and verified, so the ESP32 route has gone both ways on one board.
 - **Heltec V4 (ESP32-S3, 16 MB), version 0.7.0:** the first ESP32 flash on real hardware. Chip and
   flash size were read from the board, the whole flash erased (51 s), a merged MeshCore companion image
   written at 0x0 (12.7 s) and verified against the file.

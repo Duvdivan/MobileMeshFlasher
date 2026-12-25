@@ -103,7 +103,8 @@ class MainActivity : AppCompatActivity() {
             setSpan(android.text.style.ForegroundColorSpan(0xFF60A5FA.toInt()), 12, 19, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         b.aboutText.text = "Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}\n" +
-            "Flashes firmware and bootloaders onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore nodes. " +
+            "Flashes MeshCore and Meshtastic firmware, and bootloaders, onto ESP32, nRF52 and Pico mesh radios over USB. " +
+            "It also sets up MeshCore repeaters, room servers and sensors. " +
             "It uses no network, location or storage permission. Source code, releases and issues:"
         // The link in the About section and the cherry by the title both open the project's GitHub page.
         val openRepo = View.OnClickListener {
