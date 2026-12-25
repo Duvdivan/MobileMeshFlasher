@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView android:textAppearance="@style/Type.Heading"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Node settings" />
+        <TextView android:textAppearance="@style/Type.Muted"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="For MeshCore repeater, room server and sensor firmware. Companion radios are set up from the MeshCore app." />
+
+        <Button android:id="@+id/connectButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:text="Connect and read settings" />
+        <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/configProgress"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:max="100" app:trackColor="@color/gray_700"
+            app:indicatorColor="@color/white" app:trackCornerRadius="2dp" />
+        <TextView android:id="@+id/configStatus" android:textAppearance="@style/Type.Body"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingTop="6dp" android:text="Not connected" />
+
+        <com.google.android.material.card.MaterialCardView android:id="@+id/infoCard"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="16dp">
+                <TextView android:textAppearance="@style/Type.Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="This node" />
+                <TextView android:id="@+id/infoText" android:textAppearance="@style/Type.Body.Small"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:textIsSelectable="true" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout android:id="@+id/fileRow" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:orientation="horizontal" android:visibility="gone">
+            <Button android:id="@+id/loadButton" style="@style/Button.Outline"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginEnd="8dp" android:text="Load file" />
+            <Button android:id="@+id/saveButton" style="@style/Button.Outline"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="Save to file" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/formContainer"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+
+        <LinearLayout android:id="@+id/actionRows" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:visibility="gone">
+            <Button android:id="@+id/writeButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Write changes" />
+            <Button android:id="@+id/writeRebootButton" style="@style/Button.Outline"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:text="Write changes and restart node" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:orientation="horizontal">
+                <Button android:id="@+id/clockButton" style="@style/Button.Outline"
+                    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginEnd="8dp" android:text="Set clock" />
+                <Button android:id="@+id/advertButton" style="@style/Button.Outline"
+                    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginEnd="8dp" android:text="Advert" />
+                <Button android:id="@+id/rebootButton" style="@style/Button.Outline"
+                    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="Restart" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:textAppearance="@style/Type.Section"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Log" />
+            <Button android:id="@+id/configCopyLog" style="@style/Button.Quiet"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Copy log" />
+        </LinearLayout>
+        <TextView android:id="@+id/configLog" android:textAppearance="@style/Type.Mono" android:fontFamily="monospace"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

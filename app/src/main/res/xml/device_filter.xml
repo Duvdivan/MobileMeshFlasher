@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Boards that offer to open this app when plugged in. Vendor ids are decimal. -->
+<resources>
+    <usb-device vendor-id="12346" /> <!-- 0x303A Espressif: boards using the chip's own USB -->
+    <usb-device vendor-id="4292" />  <!-- 0x10C4 Silicon Labs CP210x bridges -->
+    <usb-device vendor-id="6790" />  <!-- 0x1A86 WCH CH34x/CH9102 bridges -->
+    <usb-device vendor-id="1027" />  <!-- 0x0403 FTDI bridges -->
+    <usb-device vendor-id="9114" />  <!-- 0x239A Adafruit-style nRF52: RAK, Heltec, LilyGo, Elecrow and others -->
+    <usb-device vendor-id="10374" /> <!-- 0x2886 Seeed nRF52 boards -->
+    <usb-device vendor-id="6421" />  <!-- 0x1915 Nordic -->
+</resources>

@@ -1,0 +1,117 @@
+<resources>
+    <!-- Palette and type follow meshcore.io: Inter, the grey-900/800 dark surfaces, white text and white buttons. -->
+    <color name="gray_950">#030712</color>
+    <color name="gray_900">#111827</color>
+    <color name="gray_800">#1F2937</color>
+    <color name="gray_700">#374151</color>
+    <color name="gray_600">#4B5563</color>
+    <color name="gray_400">#9CA3AF</color>
+    <color name="gray_100">#F3F4F6</color>
+    <color name="white">#FFFFFF</color>
+    <color name="blue_400">#60A5FA</color>
+    <color name="red_400">#F87171</color>
+    <color name="yellow_500">#EAB308</color>
+    <color name="launcher_background">#111827</color>
+
+    <style name="Theme.MeshFlasher" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/white</item>
+        <item name="colorOnPrimary">@color/gray_900</item>
+        <item name="colorPrimaryContainer">@color/gray_700</item>
+        <item name="colorOnPrimaryContainer">@color/white</item>
+        <item name="colorSecondary">@color/gray_400</item>
+        <item name="colorOnSecondary">@color/gray_900</item>
+        <item name="colorSecondaryContainer">@color/gray_700</item>
+        <item name="colorOnSecondaryContainer">@color/white</item>
+        <item name="colorTertiary">@color/blue_400</item>
+        <item name="android:colorBackground">@color/gray_900</item>
+        <item name="colorSurface">@color/gray_900</item>
+        <item name="colorOnSurface">@color/white</item>
+        <item name="colorSurfaceVariant">@color/gray_800</item>
+        <item name="colorOnSurfaceVariant">@color/gray_400</item>
+        <item name="colorSurfaceContainerLowest">@color/gray_900</item>
+        <item name="colorSurfaceContainerLow">@color/gray_800</item>
+        <item name="colorSurfaceContainer">@color/gray_800</item>
+        <item name="colorSurfaceContainerHigh">@color/gray_800</item>
+        <item name="colorSurfaceContainerHighest">@color/gray_700</item>
+        <item name="colorOutline">@color/gray_600</item>
+        <item name="colorOutlineVariant">@color/gray_700</item>
+        <item name="colorError">@color/red_400</item>
+        <item name="android:statusBarColor">@color/gray_900</item>
+        <item name="android:navigationBarColor">@color/gray_900</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="textAppearanceBodyLarge">@style/Type.Body</item>
+        <item name="textAppearanceBodyMedium">@style/Type.Body.Small</item>
+        <item name="textAppearanceLabelLarge">@style/Type.Label</item>
+        <item name="textAppearanceTitleLarge">@style/Type.Heading</item>
+        <item name="textAppearanceTitleMedium">@style/Type.Section</item>
+        <item name="textAppearanceHeadlineSmall">@style/Type.Heading</item>
+        <item name="materialButtonStyle">@style/Button.Primary</item>
+        <item name="materialButtonOutlinedStyle">@style/Button.Outline</item>
+        <item name="materialCardViewStyle">@style/Card</item>
+    </style>
+
+    <style name="Type.Body" parent="TextAppearance.Material3.BodyLarge">
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="Type.Body.Small">
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="Type.Muted" parent="Type.Body.Small">
+        <item name="android:textColor">@color/gray_400</item>
+    </style>
+    <style name="Type.Label" parent="TextAppearance.Material3.LabelLarge">
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.04</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+    <style name="Type.Heading" parent="TextAppearance.Material3.TitleLarge">
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">22sp</item>
+    </style>
+    <style name="Type.Section" parent="TextAppearance.Material3.TitleMedium">
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="Type.Mono" parent="Type.Body.Small">
+        <item name="fontFamily">monospace</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/gray_100</item>
+    </style>
+
+    <!-- White, bold, upper-case buttons with the site's 8dp corners. -->
+    <style name="Button.Primary" parent="Widget.Material3.Button">
+        <item name="cornerRadius">8dp</item>
+        <item name="android:textAppearance">@style/Type.Label</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="Button.Outline" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="cornerRadius">8dp</item>
+        <item name="android:textAppearance">@style/Type.Label</item>
+        <item name="strokeColor">@color/gray_600</item>
+        <item name="android:minHeight">44dp</item>
+    </style>
+    <style name="Button.Quiet" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textAppearance">@style/Type.Label</item>
+        <item name="android:textColor">@color/blue_400</item>
+    </style>
+
+    <style name="Card" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">@color/gray_800</item>
+        <item name="strokeColor">@color/gray_700</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">12dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+</resources>

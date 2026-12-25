@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView android:textAppearance="@style/Type.Heading"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Mesh Flasher" />
+        <TextView android:textAppearance="@style/Type.Muted"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Flash and set up mesh radios over USB" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:orientation="horizontal">
+            <Button android:id="@+id/settingsButton" style="@style/Button.Outline"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginEnd="8dp" android:text="Node settings" />
+            <Button android:id="@+id/consoleButton" style="@style/Button.Outline"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="Console" />
+        </LinearLayout>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="16dp">
+                <TextView android:textAppearance="@style/Type.Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1. Board" />
+                <Button android:id="@+id/boardButton" style="@style/Button.Outline"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:layout_marginBottom="4dp"
+                    android:text="Choose board" android:textAllCaps="false" />
+                <TextView android:id="@+id/deviceText" android:textAppearance="@style/Type.Muted"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="No board found on USB" />
+                <Button android:id="@+id/refreshButton" style="@style/Button.Quiet"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Look again" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="16dp">
+                <TextView android:textAppearance="@style/Type.Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2. File" />
+                <TextView android:textAppearance="@style/Type.Muted"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Firmware for a companion, repeater, room server or observer, or an nRF52 bootloader update." />
+                <Button android:id="@+id/browseButton" style="@style/Button.Outline"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="Choose file" />
+                <TextView android:id="@+id/fileText" android:textAppearance="@style/Type.Body.Small"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:text="No file chosen" />
+                <TextView android:id="@+id/problemText" android:textAppearance="@style/Type.Body.Small"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:paddingTop="4dp" android:textColor="@color/red_400" android:visibility="gone" />
+
+                <LinearLayout android:id="@+id/espOptions"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:orientation="vertical">
+                    <TextView android:textAppearance="@style/Type.Muted"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Write address" />
+                    <Spinner android:id="@+id/offsetSpinner"
+                        android:layout_width="match_parent" android:layout_height="48dp" />
+                    <CheckBox android:id="@+id/eraseCheck"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Erase the whole flash first (wipes all settings)" />
+                    <TextView android:textAppearance="@style/Type.Muted"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:paddingTop="4dp" android:text="Speed (boards with a USB-serial bridge chip)" />
+                    <Spinner android:id="@+id/baudSpinner"
+                        android:layout_width="match_parent" android:layout_height="48dp" />
+                    <TextView android:textAppearance="@style/Type.Muted"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:paddingTop="4dp" android:text="Flash size" />
+                    <Spinner android:id="@+id/flashSizeSpinner"
+                        android:layout_width="match_parent" android:layout_height="48dp" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/nrfHint" android:textAppearance="@style/Type.Muted"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:visibility="gone"
+                    android:text="nRF52 boards: the app asks the running firmware to restart into its bootloader. If that does not work, double-tap the RESET button and press the button again. Settings stored on the board are normally kept. A bootloader update file (.uf2) is recognised automatically, for boards that have a published one." />
+                <TextView android:id="@+id/picoHint" android:textAppearance="@style/Type.Muted"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:visibility="gone"
+                    android:text="Pico boards are flashed by copying the .uf2 onto the drive the board shows when it is plugged in with BOOTSEL held. The app checks the drive and the file before copying." />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <Button android:id="@+id/flashButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:enabled="false" android:text="Flash" />
+        <Button android:id="@+id/driveButton" style="@style/Button.Outline"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:visibility="gone" android:text="Use the board's USB drive instead" />
+        <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/progressBar"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:max="100" app:trackColor="@color/gray_700"
+            app:indicatorColor="@color/white" app:trackCornerRadius="2dp" />
+        <TextView android:id="@+id/statusText" android:textAppearance="@style/Type.Body"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingTop="8dp" android:text="Idle" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:textAppearance="@style/Type.Section"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="Log" />
+            <Button android:id="@+id/copyLogButton" style="@style/Button.Quiet"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Copy log" />
+        </LinearLayout>
+        <TextView android:id="@+id/logText" android:textAppearance="@style/Type.Mono" android:fontFamily="monospace"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <TextView android:textAppearance="@style/Type.Muted" android:textSize="11sp"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:text="Independent, open-source (MIT). Not an official MeshCore, Meshtastic, Heltec or RAK app." />
+    </LinearLayout>
+</ScrollView>

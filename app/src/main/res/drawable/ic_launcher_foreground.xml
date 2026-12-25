@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a chip outline with a bolt through it -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="4"
+        android:pathData="M36,36h36v36h-36z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M44,28v8M54,28v8M64,28v8M44,72v8M54,72v8M64,72v8M28,44h8M28,54h8M28,64h8M72,44h8M72,54h8M72,64h8" />
+    <path android:fillColor="#FFFFFF" android:pathData="M57,40l-11,16h8l-3,12l11,-16h-8z" />
+</vector>

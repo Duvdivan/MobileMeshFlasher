@@ -1,0 +1,182 @@
+package org.meshflasher.core.meshcore
+
+/** How a setting is edited. */
+enum class FieldKind { TEXT, NUMBER, CHOICE, SECRET }
+
+/** Which MeshCore firmware a setting applies to; null on a field means every role. */
+enum class Role { REPEATER, ROOM_SERVER, SENSOR }
+
+/**
+ * One setting of a MeshCore node: how to read it, how to write it, and what counts as a valid value.
+ * The commands are those in MeshCore's docs/cli_commands.md.
+ */
+class ConfigField(
+    val key: String,
+    val label: String,
+    val section: String,
+    val kind: FieldKind = FieldKind.TEXT,
+    val choices: List<String> = emptyList(),
+    val hint: String = "",
+    private val min: Double? = null,
+    private val max: Double? = null,
+    val roles: Set<Role>? = null,
+    /** The node only takes up a new value after a restart. */
+    val rebootToApply: Boolean = false,
+    /** Null when the node will not reveal the value (the admin password). */
+    val readCommand: String? = "get $key",
+    private val writePrefix: String = "set $key ",
+    /** Tidies a value read from the node or typed by the user so equal settings compare equal. */
+    val normalise: (String) -> String = { it.trim() },
+    private val check: (String) -> String? = { null },
+) {
+    fun writeCommand(value: String): String = (writePrefix + value).trimEnd()
+
+    /** Why [value] cannot be sent, or null if it can. */
+    fun problemWith(value: String): String? {
+        if (value.contains('\r') || value.contains('\n')) return "$label cannot contain a line break."
+        if (kind == FieldKind.CHOICE && choices.isNotEmpty() && value !in choices) {
+            return "$label must be one of: ${choices.joinToString(", ")}."
+        }
+        if (kind == FieldKind.NUMBER) {
+            val n = value.toDoubleOrNull() ?: return "$label must be a number."
+            if ((min != null && n < min) || (max != null && n > max)) {
+                return "$label must be between ${trim(min)} and ${trim(max)}."
+            }
+        }
+        return check(value)
+    }
+
+    private fun trim(d: Double?): String = d?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: "?"
+}
+
+/** A suggested set of radio parameters for a region. */
+class RadioPreset(val title: String, val radio: String)
+
+object MeshCoreFields {
+    private val onOff = listOf("on", "off")
+    private val bandwidths = listOf("7.8", "10.4", "15.6", "20.8", "31.25", "41.7", "62.5", "125", "250", "500")
+
+    /** "910.5250244,62.5,7,5" as some nodes report it becomes "910.525,62.5,7,5". */
+    fun normaliseRadio(value: String): String {
+        val parts = value.split(',').map { it.trim() }
+        if (parts.size != 4) return value.trim()
+        fun number(s: String, decimals: Int): String {
+            val d = s.toDoubleOrNull() ?: return s
+            return "%.${decimals}f".format(java.util.Locale.US, d).trimEnd('0').trimEnd('.')
+        }
+        return listOf(number(parts[0], 3), number(parts[1], 2), number(parts[2], 0), number(parts[3], 0)).joinToString(",")
+    }
+
+    private fun checkRadio(value: String): String? {
+        val parts = value.split(',')
+        if (parts.size != 4) return "Radio must be four values: frequency, bandwidth, spreading factor, coding rate."
+        val freq = parts[0].toDoubleOrNull()
+        if (freq == null || freq < 150 || freq > 2500) return "Radio frequency must be in MHz, between 150 and 2500."
+        if (parts[1] !in bandwidths) return "Radio bandwidth must be one of ${bandwidths.joinToString(", ")} kHz."
+        val sf = parts[2].toIntOrNull()
+        if (sf == null || sf !in 5..12) return "Spreading factor must be a whole number from 5 to 12."
+        val cr = parts[3].toIntOrNull()
+        if (cr == null || cr !in 5..8) return "Coding rate must be a whole number from 5 to 8."
+        return null
+    }
+
+    private fun number(s: String): String = s.trim().removeSuffix("%").let { v ->
+        v.toDoubleOrNull()?.let { d -> if (d == Math.floor(d) && !v.contains('e', true)) d.toLong().toString() else d.toString() } ?: v
+    }
+
+    private fun maxBytes(limit: Int, what: String): (String) -> String? =
+        { if (it.toByteArray(Charsets.UTF_8).size > limit) "$what can be at most $limit bytes (emoji count for several)." else null }
+
+    private const val IDENTITY = "Identity and location"
+    private const val RADIO = "Radio"
+    private const val ACCESS = "Access"
+    private const val ROUTING = "Routing"
+    private const val ADVERTS = "Adverts"
+    private const val POWER = "Power"
+
+    val all: List<ConfigField> = listOf(
+        ConfigField("name", "Node name", IDENTITY, hint = "up to 23 bytes with a location, 31 without",
+            check = maxBytes(31, "The node name")),
+        ConfigField("lat", "Latitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -90.0, max = 90.0, normalise = ::number),
+        ConfigField("lon", "Longitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -180.0, max = 180.0, normalise = ::number),
+        ConfigField("owner.info", "Owner info", IDENTITY, hint = "use | for a new line"),
+
+        ConfigField("radio", "Radio: MHz, kHz, SF, CR", RADIO, hint = "e.g. 910.525,62.5,7,5", rebootToApply = true,
+            normalise = ::normaliseRadio, check = ::checkRadio),
+        ConfigField("tx", "Transmit power (dBm)", RADIO, FieldKind.NUMBER, min = 1.0, max = 22.0, normalise = ::number,
+            hint = "the radio chip's level; a 1 W board amplifies it further"),
+        ConfigField("radio.rxgain", "Boosted receive gain", RADIO, FieldKind.CHOICE, onOff),
+
+        ConfigField("password", "New admin password", ACCESS, FieldKind.SECRET, hint = "leave blank to keep the current one",
+            readCommand = null, writePrefix = "password ", check = maxBytes(15, "The admin password")),
+        ConfigField("guest.password", "Guest password", ACCESS, check = maxBytes(15, "The guest password")),
+        ConfigField("ro.password", "Read-only password", ACCESS, roles = setOf(Role.REPEATER, Role.SENSOR),
+            check = maxBytes(15, "The read-only password")),
+        ConfigField("allow.read.only", "Allow read-only guests", ACCESS, FieldKind.CHOICE, onOff, roles = setOf(Role.ROOM_SERVER)),
+
+        ConfigField("repeat", "Repeat packets", ROUTING, FieldKind.CHOICE, onOff),
+        ConfigField("path.hash.mode", "Path hash size", ROUTING, FieldKind.CHOICE, listOf("0", "1", "2"),
+            hint = "0 = 1 byte, 1 = 2 bytes, 2 = 3 bytes; must match your mesh"),
+        ConfigField("loop.detect", "Loop detection", ROUTING, FieldKind.CHOICE, listOf("off", "minimal", "moderate", "strict")),
+        ConfigField("txdelay", "Flood retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),
+        ConfigField("direct.txdelay", "Direct retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),
+        ConfigField("rxdelay", "Receive delay base", ROUTING, FieldKind.NUMBER, min = 0.0, max = 20.0, normalise = ::number),
+        ConfigField("af", "Airtime factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 9.0, normalise = ::number,
+            hint = "1 ≈ 50% duty, 9 ≈ 10%"),
+        ConfigField("int.thresh", "Interference threshold", ROUTING, FieldKind.NUMBER, normalise = ::number),
+        ConfigField("cad", "Channel activity detection", ROUTING, FieldKind.CHOICE, onOff),
+        ConfigField("agc.reset.interval", "AGC reset interval (s)", ROUTING, FieldKind.NUMBER, min = 0.0, max = 1020.0, normalise = ::number),
+        ConfigField("multi.acks", "Multi-acks", ROUTING, FieldKind.CHOICE, listOf("0", "1")),
+        ConfigField("flood.max", "Max hops, flood", ROUTING, FieldKind.NUMBER, min = 0.0, max = 64.0, normalise = ::number),
+        ConfigField("flood.max.advert", "Max hops, flood adverts", ROUTING, FieldKind.NUMBER, min = 0.0, max = 64.0, normalise = ::number),
+        ConfigField("flood.max.unscoped", "Max hops, unscoped flood", ROUTING, FieldKind.NUMBER, min = 0.0, max = 255.0, normalise = ::number),
+
+        ConfigField("flood.advert.interval", "Flood advert interval (hours)", ADVERTS, FieldKind.NUMBER, min = 0.0, max = 168.0,
+            normalise = ::number, hint = "3 to 168, or 0 to turn off"),
+        ConfigField("advert.interval", "Zero-hop advert interval (minutes)", ADVERTS, FieldKind.NUMBER, min = 0.0, max = 240.0,
+            normalise = ::number, hint = "60 to 240, or 0 to turn off"),
+        ConfigField("advert.loc", "Location in adverts", ADVERTS, FieldKind.CHOICE, listOf("none", "share", "prefs"),
+            hint = "prefs = the latitude and longitude above"),
+
+        ConfigField("powersaving", "Power saving", POWER, FieldKind.CHOICE, onOff, roles = setOf(Role.REPEATER),
+            readCommand = "powersaving", writePrefix = "powersaving ",
+            normalise = { v -> v.trim().lowercase().let { if (it.startsWith("on")) "on" else if (it.startsWith("off")) "off" else it } }),
+    )
+
+    fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key }
+
+    fun forRole(role: Role?): List<ConfigField> = all.filter { it.roles == null || role == null || role in it.roles }
+
+    /**
+     * A snapshot of the community radio presets MeshCore's app server publishes (docs/radio_presets.md).
+     * This app has no network access, so the list cannot refresh itself: check a preset against your
+     * local mesh before relying on it. Any other values can be typed in or carried in a saved file.
+     */
+    val presets = listOf(
+        RadioPreset("Australia", "915.8,250,10,5"),
+        RadioPreset("Australia (Narrow)", "916.575,62.5,7,7"),
+        RadioPreset("Australia (Mid)", "915.075,125,9,5"),
+        RadioPreset("Australia: SA, WA", "923.125,62.5,8,8"),
+        RadioPreset("Australia: QLD", "923.125,62.5,8,5"),
+        RadioPreset("Brazil", "923.125,62.5,8,8"),
+        RadioPreset("Canada", "910.525,62.5,7,5"),
+        RadioPreset("Costa Rica", "910.525,125,11,5"),
+        RadioPreset("EU/UK (Narrow)", "869.618,62.5,8,8"),
+        RadioPreset("Czech Republic (Narrow)", "869.432,62.5,7,5"),
+        RadioPreset("EU 433MHz (Long Range)", "433.65,250,11,5"),
+        RadioPreset("EU 433MHz (Narrow)", "433.65,62.5,8,8"),
+        RadioPreset("Hungary", "869.618,62.5,7,5"),
+        RadioPreset("Netherlands", "869.618,62.5,7,5"),
+        RadioPreset("Netherlands (Limburg)", "869.618,62.5,8,8"),
+        RadioPreset("New Zealand (Narrow)", "917.375,62.5,7,5"),
+        RadioPreset("New Zealand (Gisborne)", "917.375,250,11,5"),
+        RadioPreset("Portugal 433", "433.375,62.5,9,6"),
+        RadioPreset("Portugal 868", "869.618,62.5,7,6"),
+        RadioPreset("Slovakia", "869.618,62.5,7,5"),
+        RadioPreset("Switzerland", "869.618,62.5,8,8"),
+        RadioPreset("Thailand", "921,62.5,7,5"),
+        RadioPreset("USA", "910.525,62.5,7,5"),
+        RadioPreset("USA - Southern California", "927.875,62.5,7,5"),
+        RadioPreset("Vietnam (Narrow)", "920.25,62.5,8,5"),
+    )
+}

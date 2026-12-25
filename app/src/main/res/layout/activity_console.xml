@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView android:textAppearance="@style/Type.Heading"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Console" />
+    <TextView android:id="@+id/consoleStatus" android:textAppearance="@style/Type.Muted"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Not connected" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal">
+        <Button android:id="@+id/consoleConnect" style="@style/Button.Primary"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginEnd="8dp" android:text="Connect" />
+        <Button android:id="@+id/consoleClear" style="@style/Button.Outline"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp" android:text="Clear" />
+        <Button android:id="@+id/consoleCopy" style="@style/Button.Outline"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Copy" />
+    </LinearLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_marginTop="12dp" android:layout_weight="1">
+        <ScrollView android:id="@+id/consoleScroll"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp">
+            <TextView android:id="@+id/consoleOutput" android:textAppearance="@style/Type.Mono" android:fontFamily="monospace"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        </ScrollView>
+    </com.google.android.material.card.MaterialCardView>
+
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:scrollbars="none">
+        <LinearLayout android:id="@+id/quickCommands"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <EditText android:id="@+id/consoleInput"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:fontFamily="monospace" android:hint="Type a command" android:imeOptions="actionSend"
+            android:inputType="text|textNoSuggestions" android:maxLines="1" android:textSize="14sp" />
+        <Button android:id="@+id/consoleSend" style="@style/Button.Primary"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:text="Send" />
+    </LinearLayout>
+</LinearLayout>
