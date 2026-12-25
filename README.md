@@ -228,6 +228,15 @@ A saved settings file is a small JSON document of setting names and values. It n
 node's identity: the private key is not read, so each node a file is loaded onto keeps its own. The
 admin password is included only if you typed one and agree to store it in plain text.
 
+**Path hash size.** MeshCore's default is a 1-byte path hash, the ID a node writes into packet paths
+to identify itself. There are only 256 of those, so in a busy area several repeaters share one and
+other repeaters and maps cannot tell them apart. When a node is read and found on 1 byte, the app says
+so, strongly recommends 2 or 3 bytes, and switches with one tap. It explains that the node still
+forwards 1, 2 and 3-byte packets either way, and names the trade-offs MeshCore documents: a shorter
+longest flood path (64, 32 or 21 hops) and that firmware 1.13.0 and older drops packets with longer
+hashes. Each node is asked about once. The app does not change the setting by itself when flashing:
+a setting can only be written once the firmware is running, and that should be the owner's decision.
+
 **Identity key.** A node's private key is its identity; its public key, the address other nodes know
 it by, follows from it. *Identity key* offers three things: give the node a new random key, enter a key
 (128 hex characters, MeshCore's own format), and show the node's key so it can be backed up or moved to
