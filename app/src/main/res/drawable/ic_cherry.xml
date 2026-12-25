@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pair of cherries, drawn for this app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- stems, joined at the top -->
+    <path android:pathData="M12.2,3.2 C10.4,6.6 8.6,9 7.6,12.6" android:strokeColor="#9CA3AF"
+        android:strokeWidth="1.3" android:strokeLineCap="round" android:fillColor="#00000000" />
+    <path android:pathData="M12.2,3.2 C13.8,6.2 15.6,8.6 16.6,11.6" android:strokeColor="#9CA3AF"
+        android:strokeWidth="1.3" android:strokeLineCap="round" android:fillColor="#00000000" />
+    <!-- leaf -->
+    <path android:pathData="M12.2,3.2 C14.2,1.3 17.4,1.5 19.2,3.1 C17,4.9 14,4.7 12.2,3.2 Z" android:fillColor="#34D399" />
+    <!-- the two cherries -->
+    <path android:pathData="M3.2,16.6 a4.4,4.4 0 1,0 8.8,0 a4.4,4.4 0 1,0 -8.8,0" android:fillColor="#F43F5E" />
+    <path android:pathData="M12.4,15.6 a4.4,4.4 0 1,0 8.8,0 a4.4,4.4 0 1,0 -8.8,0" android:fillColor="#E11D48" />
+    <!-- a glint on each -->
+    <path android:pathData="M5.2,15.2 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" android:fillColor="#66FFFFFF" />
+    <path android:pathData="M14.4,14.2 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" android:fillColor="#66FFFFFF" />
+</vector>
