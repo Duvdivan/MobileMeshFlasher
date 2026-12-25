@@ -65,7 +65,7 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2. File" />
                 <TextView android:textAppearance="@style/Type.Muted"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:text="Firmware for a companion, repeater, room server or observer, or an nRF52 bootloader update." />
+                    android:text="Firmware for a companion, repeater, room server or observer, an nRF52 bootloader update, or a whole Meshtastic release zip: the app finds the files for your board in it." />
                 <Button android:id="@+id/browseButton" style="@style/Button.Outline"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" android:text="Choose file" />

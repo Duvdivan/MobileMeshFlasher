@@ -114,7 +114,15 @@ and need nothing special. A full Meshtastic install on an ESP32 board is three f
    take later updates over Bluetooth or Wi-Fi;
 3. `littlefs-<board>-<version>.bin`, the filesystem image holding the board's web pages.
 
-Add 2 and 3 with *Add extra file*. Where they go differs from board to board, so the app does not
+**The easy way: give the app the release zip.** Meshtastic publishes one zip per chip family
+(`firmware-esp32s3-<version>.zip` holds 237 files for 58 boards). Choose that zip as the file: the app
+lists the boards in it, by Meshtastic's own names, and takes out the files for the one you pick. The
+update helper is whichever helper in the zip is built for the firmware's chip, and each extra is placed
+from the firmware's partition table as below; one that does not fit is left out and reported. The zip
+is read by its table of contents from a copy in the app's cache, which is deleted afterwards, so a
+170 MB zip is never held in memory. The same works for the nRF52 and Pico zips, which need one file.
+
+**By hand**, the three files can still be chosen one at a time. Add 2 and 3 with *Add extra file*. Where they go differs from board to board, so the app does not
 keep a table: it reads the partition table inside the `.factory.bin` and puts the helper in the second
 application slot and the filesystem in the filesystem partition. It refuses a helper built for another
 chip, a filesystem image whose declared size is not that partition's size (one built for another board),
@@ -289,6 +297,11 @@ tools/  make_goldens.py: regenerates the reference files the core tests compare 
   their boards (done once with release 2.8.3: Heltec V3, T-Beam, RAK4631, Pico).
 - A three-file install is written through the simulated ESP32 bootloader and each file is checked at
   its own address.
+- Set `MOBILEMESHFLASHER_MESHTASTIC_ZIPS` to a folder of real Meshtastic release zips. Every board in
+  every zip is selected, and for every ESP32 board the file chosen for each slot and the address
+  planned for it must equal what that board's own `.mt.json` manifest inside the zip says. Done once
+  with release 2.7.26: all 58 ESP32-S3 and 15 ESP32 boards agree (146 extra files), and the 44 nRF52
+  and 4 Pico boards each yield their `.uf2`.
 - A simulated ESP32 ROM bootloader decompresses what the engine writes and checksums it, so a
   whole flash, erase and verify can be followed end to end, along with the failure cases.
 
@@ -337,8 +350,9 @@ On the owner's phone (2026-12-24):
 Not yet run on a real board: everything new in 0.8.0 (including the erase program's change to the
 serial-only bootloader mode, the identity key actions, and the wait-for-double-tap after a bootloader
 update), ESP32 boards other than the Heltec V4 (including any with a USB-serial bridge chip), Pico drive copy on a real phone, and Meshtastic's three-file install. Meshtastic's ESP32 install was
-checked against two boards' release files, one per partition layout family (8 MB ESP32-S3, 4 MB ESP32);
-the other 73 rest on the same rule, reading the image's own partition table.
+checked against every ESP32 and ESP32-S3 board's own manifest in release 2.7.26 (73 boards), and the
+release zip was opened and a board picked from it in an emulator, but no Meshtastic install has been
+written to a real board yet.
 
 A bootloader update that goes wrong can need a debug probe (SWD) to recover. If a flash or the erase
 step stops part-way, both chip families stay recoverable: the ESP32's ROM bootloader cannot be

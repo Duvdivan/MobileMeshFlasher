@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobilemeshflasher.core.Board
+import org.mobilemeshflasher.core.FileAccess
 import org.mobilemeshflasher.core.Firmware
+import org.mobilemeshflasher.core.FirmwareBundle
+import org.mobilemeshflasher.core.ZipArchive
 import org.mobilemeshflasher.core.FlashException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,6 +29,12 @@ data class UiState(
     val firmware: Firmware? = null,
     /** ESP32 full installs only: files written alongside the firmware (Meshtastic's update helper and filesystem image). */
     val extras: List<Firmware> = emptyList(),
+    /**
+     * Set while a release zip for many boards is open and waiting for the user to say which board:
+     * each board's name inside the zip, and how to show it.
+     */
+    val bundleTargets: List<Pair<String, String>>? = null,
+    val bundleName: String = "",
 )
 
 /** Holds the screen's state and runs flashing off the main thread, surviving screen rotation. */
@@ -47,13 +56,111 @@ class FlashViewModel(app: Application) : AndroidViewModel(app) {
     fun loadFirmware(uri: Uri) {
         viewModelScope.launch {
             try {
-                val firmware = withContext(Dispatchers.IO) { read(uri) }
+                // null means a release zip for many boards was opened, and the screen now asks which board
+                val firmware = withContext(Dispatchers.IO) { openPicked(uri) } ?: return@launch
                 _state.update { it.copy(firmware = firmware, extras = emptyList()) }
                 log("Loaded %s (%,d bytes): %s".format(firmware.name, firmware.bytes.size, firmware.kind.label))
             } catch (e: Exception) {
+                closeBundle()
                 log("Could not read the file: ${e.message}")
+                status("Could not read the file: ${e.message}", null)
             }
         }
+    }
+
+    // ---- a release zip holding firmware for many boards ------------------------------------------
+
+    private var bundle: FirmwareBundle? = null
+    private var bundleFile: java.io.File? = null
+    private var bundleHandle: java.io.RandomAccessFile? = null
+
+    private fun closeBundle() {
+        try { bundleHandle?.close() } catch (_: Exception) {}
+        bundleFile?.delete()
+        bundle = null; bundleFile = null; bundleHandle = null
+        _state.update { it.copy(bundleTargets = null) }
+    }
+
+    /**
+     * Reads the picked file. A .zip is copied into the app's own cache first, so that a release zip of
+     * 160 MB can be read by its table of contents without ever being held in memory. If it is such a
+     * release, the screen is told to ask which board; any other zip is handled as before.
+     */
+    private fun openPicked(uri: Uri): Firmware? {
+        val name = displayName(uri)
+        if (!name.lowercase().endsWith(".zip")) return read(uri)
+        closeBundle()
+        val resolver = getApplication<Application>().contentResolver
+        val total = resolver.query(uri, null, null, null, null)?.use { c ->
+            val column = c.getColumnIndex(OpenableColumns.SIZE)
+            if (column >= 0 && c.moveToFirst() && !c.isNull(column)) c.getLong(column) else -1L
+        } ?: -1L
+        val file = java.io.File(getApplication<Application>().cacheDir, "picked.zip")
+        var copied = 0L
+        (resolver.openInputStream(uri) ?: throw FlashException("the file could not be opened")).use { input ->
+            file.outputStream().use { out ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    copied += n
+                    if (copied > MAX_ZIP_BYTES) { file.delete(); throw FlashException("the zip is over 1 GB, larger than any firmware release") }
+                    if (total > 0 && copied % (4L shl 20) < n) status("Reading $name… ${copied * 100 / total}%", (copied * 100 / total).toInt())
+                }
+            }
+        }
+        val handle = java.io.RandomAccessFile(file, "r")
+        val opened = try { FirmwareBundle.open(ZipArchive(FileAccess(handle)), name) } catch (e: FlashException) { null }
+        if (opened == null) {
+            // not a release for many boards: an nRF52 update package, or nothing this app knows
+            handle.close()
+            try {
+                if (file.length() > MAX_FILE_BYTES) throw FlashException("this zip does not hold firmware this app recognises")
+                return Firmware(name, file.readBytes())
+            } finally { file.delete() }
+        }
+        bundle = opened; bundleFile = file; bundleHandle = handle
+        log("Opened %s: Meshtastic %s for %d boards.".format(name, opened.version, opened.targets.size))
+        status("Choose the board this firmware is for.", 0)
+        _state.update { s -> s.copy(bundleName = name, bundleTargets = opened.targets.map { it to opened.labelFor(it) }.sortedBy { it.second.lowercase() }) }
+        return null
+    }
+
+    /** Takes the files for [target] out of the open release zip and loads them as if they had been picked by hand. */
+    fun chooseBundleTarget(target: String) {
+        val opened = bundle ?: return
+        viewModelScope.launch {
+            try {
+                val pick = withContext(Dispatchers.IO) { opened.select(target) }
+                _state.update { it.copy(firmware = pick.main, extras = pick.extras) }
+                log("From %s, for %s: %s (%,d bytes): %s".format(opened.name, target, pick.main.name, pick.main.bytes.size, pick.main.kind.label))
+                for (extra in pick.extras) log("  and %s (%,d bytes)".format(extra.name, extra.bytes.size))
+                for (note in pick.notes) log("  Note: $note")
+                status(if (pick.notes.isEmpty()) "Files for $target loaded from the zip." else "Files for $target loaded from the zip, with a note: see the log.", 0)
+            } catch (e: Exception) {
+                log("Could not take $target from the zip: ${e.message}")
+                status("Could not take $target from the zip: ${e.message}", null)
+            } finally {
+                withContext(Dispatchers.IO) { closeBundle() }
+            }
+        }
+    }
+
+    fun cancelBundle() {
+        closeBundle()
+        status("No board chosen from the zip.", 0)
+    }
+
+    override fun onCleared() = closeBundle()
+
+    private fun displayName(uri: Uri): String {
+        var name = uri.lastPathSegment ?: "firmware"
+        getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val column = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (column >= 0 && c.moveToFirst()) c.getString(column)?.let { name = it }
+        }
+        return name
     }
 
     fun addExtra(uri: Uri) {
@@ -157,5 +264,6 @@ class FlashViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val MAX_FILE_BYTES = 32 * 1024 * 1024
+        private const val MAX_ZIP_BYTES = 1L shl 30
     }
 }

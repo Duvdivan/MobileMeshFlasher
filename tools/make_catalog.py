@@ -222,6 +222,12 @@ for r in rows:
         if r.get("usbNames"): args.append("usbNames = listOf(" + ", ".join(kt(n) for n in r["usbNames"]) + ")")
     if r.get("uf2Families"): args.append("uf2Families = listOf(" + ", ".join(f"0x{f:08X}" for f in r["uf2Families"]) + ")")
     lines.append("    Board(" + ", ".join(args) + "),")
+lines += [")", "",
+          "/** Meshtastic's name for each firmware target, for showing the boards inside one of its release zips. */",
+          "internal val meshtasticTargetNames: Map<String, String> = mapOf("]
+for d in sorted(json.load(open(meshtastic_list, encoding="utf-8")), key=lambda d: d["platformioTarget"].lower()):
+    line = f"    {kt(d['platformioTarget'])} to {kt(d['displayName'])},"
+    if line not in lines: lines.append(line)
 lines += [")", ""]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "main", "kotlin", "org", "mobilemeshflasher", "core", "BoardCatalog.kt")
 open(out, "w", encoding="utf-8", newline="\n").write("\n".join(lines))

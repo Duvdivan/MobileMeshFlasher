@@ -234,6 +234,42 @@ class MainActivity : AppCompatActivity() {
         manualBoard = null
     }
 
+    private var bundleDialog: AlertDialog? = null
+
+    /** A release zip for many boards is open: ask which board, with a search box, as for choosing a board by hand. */
+    private fun askBundleTarget(s: UiState) {
+        val targets = s.bundleTargets
+        if (targets == null) { bundleDialog?.dismiss(); bundleDialog = null; return }
+        if (bundleDialog != null) return
+        val view = layoutInflater.inflate(R.layout.dialog_board_picker, null)
+        val list = view.findViewById<android.widget.ListView>(R.id.boardList)
+        val search = view.findViewById<android.widget.EditText>(R.id.boardSearch)
+        var shown = targets
+        fun show(filter: String) {
+            val words = filter.lowercase().split(' ').filter { it.isNotBlank() }
+            shown = targets.filter { t -> words.all { it in t.second.lowercase() } }
+            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { it.second })
+        }
+        show("")
+        var chosen = false
+        val dialog = AlertDialog.Builder(this).setTitle("Which board? (${targets.size} in this zip)").setView(view)
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { bundleDialog = null; if (!chosen) vm.cancelBundle() }
+            .create()
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) = show(e?.toString().orEmpty())
+            override fun beforeTextChanged(e: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(e: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            chosen = true
+            vm.chooseBundleTarget(shown[position].first)
+            dialog.dismiss()
+        }
+        bundleDialog = dialog
+        dialog.show()
+    }
+
     private var resolved: Pair<List<Any?>, Board?>? = null
 
     /**
@@ -337,6 +373,7 @@ class MainActivity : AppCompatActivity() {
         b.boardButton.text = manualBoard?.let { "Chosen by hand: ${it.label}  ·  change" } ?: "Choose board by hand (optional)"
         showDevice()
         askAboutLookalike()
+        askBundleTarget(s)
         val erasable = board?.family == ChipFamily.ESP32 || (board?.family == ChipFamily.NRF52840 && s.firmware?.kind != Firmware.Kind.NRF_BOOTLOADER)
         b.eraseCheck.visibility = if (erasable) View.VISIBLE else View.GONE
         b.espOptions.visibility = if (board?.family == ChipFamily.ESP32) View.VISIBLE else View.GONE
