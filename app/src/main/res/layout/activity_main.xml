@@ -12,12 +12,16 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView android:textAppearance="@style/Type.Heading"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
+        <TextView android:id="@+id/titleText" android:textAppearance="@style/Type.Heading"
+            android:textSize="31sp" android:letterSpacing="0.01" android:textColor="#FFFFFF"
+            android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="18sp"
+            android:autoSizeMaxTextSize="31sp" android:autoSizeStepGranularity="1sp"
+            android:layout_width="match_parent" android:layout_height="44dp" android:gravity="bottom"
+            android:layout_marginBottom="2dp"
             android:text="Mobile Mesh Flasher" />
         <TextView android:textAppearance="@style/Type.Muted"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Flash and set up mesh radios over USB" />
+            android:text="Flash and set up mesh radios over USB with an Android phone. No computer required!" />
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="12dp" android:orientation="horizontal">

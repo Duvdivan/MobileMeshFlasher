@@ -94,6 +94,14 @@ class MainActivity : AppCompatActivity() {
         b.addExtraButton.setOnClickListener { pickExtra.launch(arrayOf("*/*")) }
         b.clearExtrasButton.setOnClickListener { vm.clearExtras() }
         b.eraseCheck.setOnCheckedChangeListener { _, _ -> render(vm.state.value) }
+        // The wordmark: "Mobile" quieter, "Mesh Flasher" in white with the last word in the accent colour.
+        // The typeface is set here, not in the layout: the theme's text style would otherwise win.
+        b.titleText.typeface = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.oxanium)
+        b.titleText.fontVariationSettings = "'wght' 800"
+        b.titleText.text = android.text.SpannableString("Mobile Mesh Flasher").apply {
+            setSpan(android.text.style.ForegroundColorSpan(0xFF9CA3AF.toInt()), 0, 6, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.ForegroundColorSpan(0xFF60A5FA.toInt()), 12, 19, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         b.aboutText.text = "Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}\n" +
             "Flashes firmware and bootloaders onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore nodes. " +
             "It uses no network, location or storage permission. Source code, releases and issues:"
