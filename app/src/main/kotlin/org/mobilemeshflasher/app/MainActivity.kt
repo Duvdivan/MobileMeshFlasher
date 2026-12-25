@@ -105,13 +105,16 @@ class MainActivity : AppCompatActivity() {
         b.aboutText.text = "Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}\n" +
             "Flashes firmware and bootloaders onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore nodes. " +
             "It uses no network, location or storage permission. Source code, releases and issues:"
-        b.repoLink.setOnClickListener {
+        // The link in the About section and the cherry by the title both open the project's GitHub page.
+        val openRepo = View.OnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(REPO_URL)))
             } catch (e: Exception) {
                 Toast.makeText(this, "No browser found. The address is $REPO_URL", Toast.LENGTH_LONG).show()
             }
         }
+        b.repoLink.setOnClickListener(openRepo)
+        b.cherryIcon.setOnClickListener(openRepo)
         b.copyLogButton.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Mobile Mesh Flasher log", vm.state.value.log))

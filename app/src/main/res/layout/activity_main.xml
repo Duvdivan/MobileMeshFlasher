@@ -21,9 +21,11 @@
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="44dp" android:gravity="bottom"
                 android:layout_marginBottom="2dp"
                 android:text="Mobile Mesh Flasher" />
-            <ImageView android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="8dp"
-                android:layout_marginTop="2dp" android:alpha="0.5" android:src="@drawable/ic_cherry"
-                android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/cherryIcon" android:layout_width="38dp" android:layout_height="38dp"
+                android:layout_marginStart="8dp" android:layout_marginTop="2dp" android:alpha="0.5"
+                android:src="@drawable/ic_cherry" android:clickable="true" android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Open this app's GitHub page" />
         </LinearLayout>
         <TextView android:textAppearance="@style/Type.Muted"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
