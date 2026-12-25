@@ -12,11 +12,12 @@ enum class ChipFamily {
 /**
  * How a bootloader built for a board identifies itself: the Board-ID text inside it and the USB
  * vendor:product id it uses (vendor in the high 16 bits). [cdcOnlyPid] is the product id the same
- * bootloader shows when entered from running firmware, or 0 if not known.
+ * bootloader shows when entered from running firmware, or 0 if not known. [model] is the product name
+ * it announces on USB, or "" if not known.
  */
-class BootloaderIdentity(val boardId: String, val usbId: Long, val cdcOnlyPid: Int = 0)
+class BootloaderIdentity(val boardId: String, val usbId: Long, val cdcOnlyPid: Int = 0, val model: String = "")
 
-/** One board the app offers. Everything about an ESP32 board's chip is read from the chip itself at flash time. */
+/** One board the app knows. Everything about an ESP32 board's chip is read from the chip itself at flash time. */
 class Board(
     val id: String,
     val label: String,
@@ -30,24 +31,35 @@ class Board(
     val bootloaders: List<BootloaderIdentity> = emptyList(),
     /** RP2: the UF2 family ids this board's boot ROM accepts. */
     val uf2Families: List<Long> = emptyList(),
-    /** Which project's device list this entry and its name come from: "MeshCore", "Meshtastic", or "" for the catch-alls. */
+    /** Which projects' device lists name this board: "MeshCore", "Meshtastic", both, or "" for the catch-alls. */
     val source: String = "",
+    /** Other names the same board goes by, usually the other project's name for it. */
+    val aliases: List<String> = emptyList(),
+    /** nRF52: the product names this board's running firmware announces on USB. */
+    val usbNames: List<String> = emptyList(),
 ) {
     override fun toString(): String = label
 }
 
+/** Whether an nRF52 board on USB is sitting in its bootloader or running firmware. */
+enum class BootState { BOOTLOADER, FIRMWARE, UNKNOWN }
+
 object Boards {
-    /** For boards that are not in the list. The chip is still identified before anything is written. */
-    val otherEsp32 = Board("other-esp32", "Other ESP32 board", "", ChipFamily.ESP32)
+    /** Any ESP32-family board. Nothing about the model matters: the chip is identified before anything is written. */
+    val otherEsp32 = Board("other-esp32", "ESP32-family board", "", ChipFamily.ESP32)
 
     /**
-     * For nRF52840 boards with a UF2 bootloader that are not in the list. A .uf2 is placed where the file
+     * An nRF52840 board with a UF2 bootloader whose model is not known. A .uf2 is placed where the file
      * itself says, so it must have been built for the board's SoftDevice.
      */
-    val otherNrf52 = Board("other-nrf52840", "Other nRF52840 board (UF2 bootloader)", "", ChipFamily.NRF52840, maxAppSize = 0xED000 - 0x26000)
+    val otherNrf52 = Board("other-nrf52840", "nRF52840 board (model not identified)", "", ChipFamily.NRF52840, maxAppSize = 0xED000 - 0x26000)
 
-    /** Every board: MeshCore's flasher list, then Meshtastic's device list, then the two catch-alls. */
-    val all: List<Board> = generatedBoards + listOf(otherEsp32, otherNrf52)
+    /** Any Pico-family board. Its drive says which chip it has, and the file is checked against that. */
+    val anyPico = Board("any-pico", "Raspberry Pi Pico family board", "", ChipFamily.RP2,
+        uf2Families = listOf(0xE48BFF56, 0xE48BFF59, 0xE48BFF5A, 0xE48BFF5B, 0xE48BFF57))
+
+    /** Every board: the two projects' lists merged, then the catch-alls. */
+    val all: List<Board> = generatedBoards + listOf(otherEsp32, otherNrf52, anyPico)
 
     fun byId(id: String): Board? = all.firstOrNull { it.id == id }
 
@@ -55,4 +67,81 @@ object Boards {
     val bootloaderUsbIds: Set<Long> = all.flatMap { b ->
         b.bootloaders.flatMap { i -> listOfNotNull(i.usbId, if (i.cdcOnlyPid != 0) (i.usbId and 0xFFFF0000L) or i.cdcOnlyPid.toLong() else null) }
     }.toSet()
+
+    private fun norm(name: String?): String = name?.trim()?.lowercase().orEmpty()
+
+    private val nrf = generatedBoards.filter { it.family == ChipFamily.NRF52840 }
+    private val byFirmwareName: Map<String, List<Board>> =
+        nrf.flatMap { b -> b.usbNames.map { norm(it) to b } }.filter { it.first.isNotEmpty() }.groupBy({ it.first }, { it.second })
+    private val byBootloaderName: Map<String, List<Board>> =
+        nrf.flatMap { b -> b.bootloaders.map { norm(it.model) to b } }.filter { it.first.isNotEmpty() }.groupBy({ it.first }, { it.second })
+
+    /**
+     * Whether an nRF52 board is in its bootloader, from what it shows on USB. A bootloader started by
+     * double-tapping RESET shows a drive, which firmware never does. Otherwise the product name decides,
+     * when it is one this catalogue knows as only a bootloader's or only a firmware's (two names,
+     * "HT-n5262" and "XIAO nRF52840", are used by both). Last comes the id: applications set the top bit
+     * of the product id, and without it only Adafruit's ids are trusted to mean a bootloader, because
+     * Seeed's Wio Tracker L1 uses one id for its bootloader and its firmware.
+     */
+    fun bootState(usbId: Long, productName: String?, showsDrive: Boolean): BootState {
+        if (showsDrive) return BootState.BOOTLOADER
+        val name = norm(productName)
+        val bootloader = name in byBootloaderName
+        val firmware = name in byFirmwareName
+        if (bootloader != firmware) return if (bootloader) BootState.BOOTLOADER else BootState.FIRMWARE
+        if ((usbId and 0x8000L) != 0L) return BootState.FIRMWARE
+        if ((usbId shr 16) == 0x239AL && usbId in bootloaderUsbIds) return BootState.BOOTLOADER
+        return BootState.UNKNOWN
+    }
+
+    /** One stand-in for several boards the app treats alike, or null if they differ in layout. */
+    private fun group(id: String, members: List<Board>, bootloaders: List<BootloaderIdentity>, hint: String): Board? {
+        val layout = members.map { it.appStart to it.maxAppSize }.distinct().singleOrNull() ?: return null
+        // Name the stand-in after the member the USB name or Board-ID is plainly about: "WisCore RAK4631
+        // Board" should read as the RAK 4631, not as whichever RAK-based board sorts first.
+        val words = Regex("[a-z0-9]+").findAll(hint.lowercase()).map { it.value }.filter { it.length >= 3 }.toList()
+        fun likeness(b: Board): Int { val flat = b.label.lowercase().filter { it.isLetterOrDigit() }; return words.count { it in flat } }
+        val names = members.sortedByDescending { likeness(it) }.map { it.label }.distinct()
+        val label = if (names.size <= 2) names.joinToString(" / ") else "${names[0]} and ${names.size - 1} boards like it"
+        return Board(id, label, "", ChipFamily.NRF52840, layout.first, layout.second, bootloaders.distinctBy { it.boardId },
+            aliases = names.drop(1), usbNames = members.flatMap { it.usbNames }.distinct())
+    }
+
+    /**
+     * The nRF52 board a USB product name points to, or null when the name is unknown or the boards that
+     * use it are laid out differently. Related boards often share a name (every RAK4631-based board says
+     * "WisCore RAK4631 Board"), so the answer may stand for several boards that are flashed the same way.
+     */
+    fun detectNrf52(productName: String?): Board? {
+        val name = norm(productName)
+        if (name.isEmpty()) return null
+        val asBootloader = byBootloaderName[name].orEmpty()
+        val asFirmware = byFirmwareName[name].orEmpty()
+        if (asFirmware.isEmpty()) {
+            // only a bootloader says this, so it names exactly the bootloader that is installed
+            return group("detected", asBootloader, asBootloader.flatMap { it.bootloaders }.filter { norm(it.model) == name }, name)
+        }
+        val members = (asBootloader + asFirmware).distinct()
+        return group("detected", members, members.flatMap { it.bootloaders }, name)
+    }
+
+    /** The boards a bootloader file's Board-ID belongs to, as one stand-in, or null if no board here carries it. */
+    fun forBootloaderId(boardId: String?): Board? {
+        if (boardId.isNullOrEmpty()) return null
+        val members = nrf.filter { b -> b.bootloaders.any { it.boardId == boardId } }
+        return group("bootloader-file", members, members.flatMap { it.bootloaders }.filter { it.boardId == boardId }, boardId)
+    }
+
+    /**
+     * Why a bootloader file with [fileBoardId] should not go on a board whose installed bootloader calls
+     * itself [productName], or null. Only a name this catalogue knows, belonging to other boards, counts:
+     * an unknown name proves nothing.
+     */
+    fun bootloaderMismatch(fileBoardId: String?, productName: String?): String? {
+        val installed = byBootloaderName[norm(productName)] ?: return null
+        val ids = installed.flatMap { it.bootloaders }.filter { norm(it.model) == norm(productName) }.map { it.boardId }.distinct()
+        if (fileBoardId in ids) return null
+        return "The board's bootloader calls itself “${productName?.trim()}” (${ids.joinToString(" / ")}), but this file is a bootloader for $fileBoardId."
+    }
 }

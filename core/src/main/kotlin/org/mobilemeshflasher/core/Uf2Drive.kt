@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core
 
+import org.mobilemeshflasher.core.nrf.Uf2
+
 /**
  * What a board's bootloader says about itself in the INFO_UF2.TXT file on its USB drive. Pico boot ROMs and
  * Adafruit-style nRF52 bootloaders all write the same three lines: a version, "Model:" and "Board-ID:".
@@ -32,9 +34,16 @@ object Uf2Drive {
         val called = "“${info.model ?: info.boardId}”"
 
         return when (board.family) {
-            ChipFamily.RP2 ->
-                if (isPico) Verdict()
-                else Verdict(refusal = "That drive belongs to $called, not a Raspberry Pi Pico. Nothing was copied.")
+            ChipFamily.RP2 -> {
+                // The drive says which Pico chip it is; a file tagged for the other one would be ignored.
+                val accepts = if (Regex("RP2350", RegexOption.IGNORE_CASE).containsMatchIn(names)) Uf2.RP2350_FAMILIES else Uf2.RP2040_FAMILIES
+                val families = Uf2.blocks(firmware.bytes).map { it.family }.toSet()
+                when {
+                    !isPico -> Verdict(refusal = "That drive belongs to $called, not a Raspberry Pi Pico. Nothing was copied.")
+                    families.any { it == null || it !in accepts } -> Verdict(refusal = "This .uf2 was built for a different Pico chip than the one on that drive ($called). The board would ignore it, so nothing was copied.")
+                    else -> Verdict()
+                }
+            }
             ChipFamily.NRF52840 -> when {
                 isPico -> Verdict(refusal = "That drive belongs to a Raspberry Pi Pico ($called), not ${board.label}. Nothing was copied.")
                 board.bootloaders.isEmpty() -> Verdict()

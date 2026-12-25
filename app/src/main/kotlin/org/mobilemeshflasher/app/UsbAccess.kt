@@ -16,6 +16,7 @@ import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.FlashException
@@ -76,15 +77,16 @@ class UsbAccess(private val context: Context) {
     fun isEspNativeUsb(device: UsbDevice): Boolean = device.vendorId == ESPRESSIF && device.productId == USB_JTAG_PID
 
     /**
-     * True when an nRF52 board is known to be sitting in its bootloader: its USB id is one a catalogued
-     * bootloader uses, or it also presents the bootloader's USB drive. False means "running firmware, or
-     * a bootloader this app has no id for"; the flashing code copes with both.
+     * True when an nRF52 board is known to be sitting in its bootloader. False means "running firmware, or
+     * cannot tell"; the flashing code copes with both.
      */
-    fun isNrfBootloader(device: UsbDevice): Boolean {
-        if (familyOf(device) != ChipFamily.NRF52840) return false
+    fun isNrfBootloader(device: UsbDevice): Boolean = nrfState(device) == BootState.BOOTLOADER
+
+    /** Bootloader, running firmware, or cannot tell: see [Boards.bootState] for how each is recognised. */
+    fun nrfState(device: UsbDevice): BootState {
+        if (familyOf(device) != ChipFamily.NRF52840) return BootState.UNKNOWN
         val id = (device.vendorId.toLong() shl 16) or device.productId.toLong()
-        if (id in Boards.bootloaderUsbIds) return true
-        return (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
+        return Boards.bootState(id, device.productName, hasInterface(device, UsbConstants.USB_CLASS_MASS_STORAGE))
     }
 
     fun describe(device: UsbDevice): String {
@@ -92,6 +94,7 @@ class UsbAccess(private val context: Context) {
             isEspNativeUsb(device) -> "ESP32-family board (built-in USB)"
             familyOf(device) == ChipFamily.ESP32 -> "ESP32-family board (USB-serial bridge)"
             isNrfBootloader(device) -> "nRF52 board, in bootloader"
+            nrfState(device) == BootState.FIRMWARE -> "nRF52 board, running firmware"
             familyOf(device) == ChipFamily.NRF52840 -> "nRF52 board"
             familyOf(device) == ChipFamily.RP2 -> "Raspberry Pi Pico"
             isAmbiguous(device) -> "USB serial device"

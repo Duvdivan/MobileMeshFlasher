@@ -16,7 +16,7 @@ interface SerialLink {
 }
 
 /** A flashing step failed. The message is written to be shown to the person holding the phone. */
-class FlashException(message: String) : Exception(message)
+open class FlashException(message: String) : Exception(message)
 
 /** Time source, so tests run without real delays. */
 interface Clock {

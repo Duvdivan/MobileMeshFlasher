@@ -35,15 +35,15 @@
                 android:orientation="vertical" android:padding="16dp">
                 <TextView android:textAppearance="@style/Type.Section"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1. Board" />
-                <Button android:id="@+id/boardButton" style="@style/Button.Outline"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" android:layout_marginBottom="4dp"
-                    android:text="Choose board" android:textAllCaps="false" />
                 <TextView android:id="@+id/deviceText" android:textAppearance="@style/Type.Muted"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="No board found on USB" />
                 <Button android:id="@+id/refreshButton" style="@style/Button.Quiet"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Look again" />
+                <Button android:id="@+id/boardButton" style="@style/Button.Outline"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:layout_marginBottom="4dp"
+                    android:text="Choose board by hand (optional)" android:textAllCaps="false" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -66,6 +66,9 @@
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:paddingTop="4dp" android:textColor="@color/red_400" android:visibility="gone" />
 
+                <CheckBox android:id="@+id/eraseCheck"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Erase everything first: a fresh install (wipes all settings and identity)" android:visibility="gone" />
                 <LinearLayout android:id="@+id/espOptions"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="12dp" android:orientation="vertical">
@@ -87,9 +90,6 @@
                         <TextView android:id="@+id/extrasText" android:textAppearance="@style/Type.Body.Small"
                             android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" />
                     </LinearLayout>
-                    <CheckBox android:id="@+id/eraseCheck"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Erase the whole flash first (wipes all settings)" />
                     <TextView android:textAppearance="@style/Type.Muted"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:paddingTop="4dp" android:text="Speed (boards with a USB-serial bridge chip)" />

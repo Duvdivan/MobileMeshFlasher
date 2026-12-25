@@ -8,10 +8,20 @@ import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.esp.EspPlan
 import org.mobilemeshflasher.core.esp.EspRomLoader
 import org.mobilemeshflasher.core.nrf.DfuImage
+import org.mobilemeshflasher.core.BootState
+import org.mobilemeshflasher.core.Boards
+import org.mobilemeshflasher.core.nrf.BootloaderUf2
+import org.mobilemeshflasher.core.nrf.NotABootloaderException
+import org.mobilemeshflasher.core.nrf.NrfEraser
 import org.mobilemeshflasher.core.nrf.NrfSerialDfu
+import android.hardware.usb.UsbDevice
 
-/** Choices that only apply to ESP32 boards. [offset] null means "decide from the file"; [flashSize] null means "ask the chip". */
-class EspOptions(val offset: Long?, val eraseFirst: Boolean, val baud: Int, val flashSize: Long? = null)
+/**
+ * The choices for one run. [offset], [baud] and [flashSize] apply to ESP32 boards only: [offset] null means
+ * "decide from the file", [flashSize] null means "ask the chip". [eraseFirst] wipes the chip before
+ * writing, on ESP32 and nRF52 alike. [boardChosenByHand] is false when the app worked the board out itself.
+ */
+class EspOptions(val offset: Long?, val eraseFirst: Boolean, val baud: Int, val flashSize: Long? = null, val boardChosenByHand: Boolean = false)
 
 /** One flashing run from start to finish, for either chip family. */
 class FlashJob(
@@ -23,7 +33,7 @@ class FlashJob(
         firmware.problemFor(board)?.let { throw FlashException(it) }
         when (board.family) {
             ChipFamily.ESP32 -> flashEsp(firmware, options, extras)
-            ChipFamily.NRF52840 -> flashNrf(board, firmware)
+            ChipFamily.NRF52840 -> flashNrf(board, firmware, options)
             ChipFamily.RP2 -> throw FlashException("A Pico is flashed by copying the file onto its drive: use “Copy to the board's drive”.")
         }
     }
@@ -74,41 +84,106 @@ class FlashJob(
         status("Done: flashed and verified. If the board does not restart by itself, press its reset button.", 100)
     }
 
-    private suspend fun flashNrf(board: Board, firmware: Firmware) {
+    private suspend fun flashNrf(board: Board, firmware: Firmware, options: EspOptions) {
         val image = firmware.dfuImage(board)
+        val bootloader = image.target == DfuImage.Target.BOOTLOADER
+        val erase = options.eraseFirst && !bootloader
+        if (erase && board.appStart !in NrfEraser.worksAt) {
+            throw FlashException("The erase step needs to know the board's layout, and this board's model was not identified. Choose the board by hand, or flash without erasing. Nothing was written.")
+        }
         var device = usb.find(ChipFamily.NRF52840)
             ?: throw FlashException("No nRF52 board found on USB. Check the cable and adapter, then tap “Look again”.")
         log("Board: ${usb.describe(device)}")
 
-        if (!usb.isNrfBootloader(device)) {
-            // Running firmware built on the Adafruit core restarts into its bootloader when asked this way,
-            // and comes back as a new USB device. A board already in a bootloader this app has no id for
-            // simply stays put, which is fine: the update below then talks to it as it is.
-            status("Asking the board to enter its bootloader…", 0)
-            val before = device.deviceName
-            usb.open(device).use { NrfSerialDfu.touchIntoBootloader(it) }
-            val back = usb.awaitDevice(8_000) { usb.familyOf(it) == ChipFamily.NRF52840 && it.deviceName != before }
-            if (back != null) {
-                device = back
-                log("Board restarted into its bootloader: ${usb.describe(device)}")
-                delay(500)   // let the bootloader's USB settle
-            } else {
-                device = usb.find(ChipFamily.NRF52840)
-                    ?: throw FlashException("The board left USB and did not come back. Unplug it, plug it in again, double-tap RESET and try again. Nothing was written.")
-                log("The board did not restart, so it is either already in its bootloader or its firmware ignored the request.")
-            }
+        // A board that is certainly in its bootloader is used as it is. Anything else is asked to restart
+        // into it first; a bootloader ignores that request, so asking is harmless when it was not needed.
+        var asked = false
+        if (usb.nrfState(device) != BootState.BOOTLOADER) {
+            device = askForBootloader(device)
+            asked = true
         }
 
-        val bootloader = image.target == DfuImage.Target.BOOTLOADER
-        if (bootloader) log("Bootloader in the file: ${image.version ?: "version not stated"}")
+        if (bootloader) {
+            log("Bootloader in the file: ${image.version ?: "version not stated"}")
+            // Now that the board is in its bootloader, its USB name is the installed bootloader's own.
+            val mismatch = Boards.bootloaderMismatch(BootloaderUf2.read(firmware.bytes).boardId, device.productName)
+            if (mismatch != null && !options.boardChosenByHand) {
+                throw FlashException("$mismatch Nothing was sent. If you are sure it is the right file, choose the board by hand and try again.")
+            }
+            if (mismatch != null) log("Note: $mismatch The board was chosen by hand, so the file is sent.")
+        }
+
+        if (erase) {
+            status("Sending the erase program…", 0)
+            device = sendUpdate(device, NrfEraser.image(), asked) { status("Sending the erase program… $it%", it) }
+            asked = true
+            val sentTo = device.deviceName
+            log("Erase program sent. The board runs it with USB off (about 20 seconds), then returns in its bootloader.")
+            status("Erasing everything on the chip… the board is off USB for about 20 seconds. Do not unplug.", null)
+            val back = usb.awaitDevice(NrfEraser.RUN_TIME_MS + 30_000) { usb.familyOf(it) == ChipFamily.NRF52840 && it.deviceName != sentTo }
+                ?: throw FlashException("The erase program was sent, but the board has not come back on USB. Double-tap RESET to put it in its bootloader, then flash again with the erase option off: the erasing has most likely been done.")
+            if (usb.nrfState(back) == BootState.FIRMWARE) {
+                throw FlashException("The board restarted into firmware (${usb.describe(back)}) instead of running the erase program, so nothing was erased. Its bootloader may place firmware somewhere this app does not expect. The firmware was not replaced.")
+            }
+            log("Erased. Board is back in its bootloader: ${usb.describe(back)}")
+            device = back
+            delay(700)   // let the bootloader's USB settle
+        }
+
         status("Connecting to the bootloader…", 0)
-        usb.open(device).use { link ->
+        device = sendUpdate(device, image, asked) { status("Sending… $it%", it) }
+        if (bootloader) finishBootloader(device.deviceName) else finishFirmware(device.deviceName)
+    }
+
+    /**
+     * Asks running firmware to restart into its bootloader and returns the device to talk to next.
+     * Firmware built on the Adafruit core obeys and comes back as a new USB device. A board already in
+     * its bootloader stays put, which is fine: the update then talks to it as it is.
+     */
+    private suspend fun askForBootloader(device: UsbDevice): UsbDevice {
+        status("Asking the board to enter its bootloader…", 0)
+        val before = device.deviceName
+        try {
+            usb.open(device).use { NrfSerialDfu.touchIntoBootloader(it) }
+        } catch (e: FlashException) {
+            throw e
+        } catch (e: Exception) {
+            // the board left USB while being asked, which is what was asked of it
+        }
+        val back = usb.awaitDevice(8_000) { usb.familyOf(it) == ChipFamily.NRF52840 && it.deviceName != before }
+        if (back != null) {
+            log("Board restarted into its bootloader: ${usb.describe(back)}")
+            delay(500)   // let the bootloader's USB settle
+            return back
+        }
+        val same = usb.find(ChipFamily.NRF52840)
+            ?: throw FlashException("The board left USB and did not come back. Unplug it, plug it in again, double-tap RESET and try again. Nothing was written.")
+        log("The board did not restart, so it is either already in its bootloader or its firmware ignored the request.")
+        return same
+    }
+
+    /**
+     * Sends one update to the bootloader and returns the device it went to. If nothing answers as a
+     * bootloader and the board has not been asked to enter it yet, it was running firmware after all
+     * (some boards look the same on USB either way): ask, and try once more.
+     */
+    private suspend fun sendUpdate(device: UsbDevice, image: DfuImage, alreadyAsked: Boolean, progress: (Int) -> Unit): UsbDevice {
+        suspend fun send(to: UsbDevice) = usb.open(to).use { link ->
             link.setBaudRate(115200)
             link.setDtr(true)      // the bootloader only sends replies once the host raises DTR
             delay(150)
-            NrfSerialDfu(link, log).update(image) { status("Sending… $it%", it) }
+            NrfSerialDfu(link, log).update(image, progress)
         }
-        if (bootloader) finishBootloader(device.deviceName) else finishFirmware(device.deviceName)
+        try {
+            send(device)
+            return device
+        } catch (e: NotABootloaderException) {
+            if (alreadyAsked) throw e
+            log("Nothing answered as a bootloader, so the board is probably running firmware.")
+            val next = askForBootloader(device)
+            send(next)
+            return next
+        }
     }
 
     /**
@@ -123,7 +198,7 @@ class FlashJob(
                 log("Firmware was sent, but the board has not restarted on USB.")
                 status("Sent, but not confirmed: the board has not reappeared on USB. Firmware that keeps USB off (some low-power builds) cannot be confirmed this way. If the board's LED is pulsing it is still in its bootloader and rejected the firmware: try again.", 100)
             }
-            usb.isNrfBootloader(back) -> {
+            usb.nrfState(back) == BootState.BOOTLOADER -> {
                 log("Board restarted but is back in its bootloader: ${usb.describe(back)}")
                 status("The board restarted into its bootloader, not the new firmware, which means it rejected the file. Check it is the right firmware for this board and try again.", 100)
             }

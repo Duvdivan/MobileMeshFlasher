@@ -7,49 +7,51 @@ import kotlin.test.assertTrue
 
 /** Guards the generated board list against a generator or input change that would quietly make it wrong. */
 class CatalogTest {
-    private val meshCore = Boards.all.filter { it.source == "MeshCore" }
-    private val meshtastic = Boards.all.filter { it.source == "Meshtastic" }
+    private val listed = Boards.all.filter { it.source.isNotEmpty() }
+    private val meshCore = listed.filter { "MeshCore" in it.source }
+    private val meshtastic = listed.filter { "Meshtastic" in it.source }
+    private fun named(name: String) = Boards.all.firstOrNull { it.label == name || name in it.aliases }
 
     @Test fun `the catalogue covers MeshCore's flasher list`() {
-        assertEquals(71, meshCore.size)
         assertEquals(Boards.all.size, Boards.all.map { it.id }.toSet().size, "ids are unique")
+        for (name in listOf("Heltec v3", "Heltec v4", "LilyGo T-Beam (SX1262)", "Seeed Studio Xiao C3", "Seeed Studio Xiao S3 WIO",
+            "Seeed Studio Wio Tracker L1 Pro", "Seeed Studio SenseCAP T1000-E", "Heltec T114", "LilyGo T-Echo", "RAK WisMesh Tag")) {
+            assertNotNull(named(name), name)
+        }
+        // every MeshCore name is still there, as an entry or as another name of one
         assertEquals(39, meshCore.count { it.family == ChipFamily.ESP32 })
         assertEquals(30, meshCore.count { it.family == ChipFamily.NRF52840 })
         assertEquals(2, meshCore.count { it.family == ChipFamily.RP2 })
-        assertEquals(71 + 122 + 2, Boards.all.size)
-        for (name in listOf("Heltec v3", "Heltec v4", "LilyGo T-Beam (SX1262)", "Seeed Studio Xiao C3", "Seeed Studio Xiao S3 WIO",
-            "Seeed Studio Wio Tracker L1 Pro", "Seeed Studio SenseCAP T1000-E", "Heltec T114", "LilyGo T-Echo", "RAK WisMesh Tag")) {
-            assertNotNull(Boards.all.firstOrNull { it.label == name }, name)
-        }
     }
 
     @Test fun `the catalogue covers Meshtastic's device list, bar the two Linux devices`() {
-        assertEquals(122, meshtastic.size)
-        assertEquals(75, meshtastic.count { it.family == ChipFamily.ESP32 })
-        assertEquals(43, meshtastic.count { it.family == ChipFamily.NRF52840 })
-        assertEquals(4, meshtastic.count { it.family == ChipFamily.RP2 })
         for (name in listOf("Heltec V3", "Heltec V4", "LILYGO T-Beam", "LILYGO T-Deck", "RAK WisBlock 4631", "Seeed Card Tracker T1000-E",
             "Heltec Mesh Node T114", "LilyGo T-Lora C6", "Heltec HT62", "Raspberry Pi Pico W", "RAK WisBlock 11310")) {
-            assertNotNull(meshtastic.firstOrNull { it.label == name }, name)
+            assertNotNull(named(name), name)
         }
-        assertTrue(meshtastic.none { "Hat+" in it.label || "Meshstick" in it.label })
-        assertTrue(meshtastic.all { it.bootloaders.isEmpty() })
+        assertTrue(Boards.all.none { "Hat+" in it.label || "Meshstick" in it.label })
     }
 
-    @Test fun `the two projects agree about hardware they both list`() {
-        fun start(source: List<Board>, label: String) = source.first { it.label == label }.appStart
-        assertEquals(start(meshCore, "RAK WisBlock / WisMesh (RAK 4631)"), start(meshtastic, "RAK WisBlock 4631"))
-        assertEquals(start(meshCore, "Seeed Studio SenseCAP T1000-E"), start(meshtastic, "Seeed Card Tracker T1000-E"))
-        assertEquals(start(meshCore, "Heltec T114"), start(meshtastic, "Heltec Mesh Node T114"))
-        assertEquals(start(meshCore, "Seeed Studio Xiao nRF52 WIO"), start(meshtastic, "Seeed Xiao NRF52840 Kit"))
-        assertEquals(start(meshCore, "LilyGo T-Echo"), start(meshtastic, "LILYGO T-Echo"))
+    @Test fun `hardware both projects list is one entry, and only where the layout is the same`() {
+        assertEquals(156 + 3, Boards.all.size)                       // 195 listed names, merged, plus three catch-alls
+        for ((a, b) in listOf("RAK WisBlock / WisMesh (RAK 4631)" to "RAK WisBlock 4631", "Heltec T114" to "Heltec Mesh Node T114",
+            "LilyGo T-Echo" to "LILYGO T-Echo", "Heltec v3" to "Heltec V3", "UnitEng Nano G2 Ultra" to "Nano G2 Ultra")) {
+            assertTrue(named(a) === named(b) && named(a) != null, "$a / $b")
+            assertEquals("MeshCore, Meshtastic", named(a)!!.source)
+        }
+        // different boards whose names differ only by the maker stay apart
+        assertTrue(named("DIY V1") !== named("Heltec V1"))
+        assertTrue(named("LilyGo T-Echo") !== named("LilyGo T-Echo Card"))
+        // no name is listed twice
+        val names = listed.flatMap { listOf(it.label) + it.aliases }
+        assertEquals(names.size, names.toSet().size)
     }
 
     /** Optional: with MOBILEMESHFLASHER_MESHTASTIC_FILES set, real Meshtastic nRF52 and Pico files must be accepted for their boards. */
     @Test fun `real Meshtastic nRF52 and Pico files are accepted for their boards`() {
         val dir = System.getenv("MOBILEMESHFLASHER_MESHTASTIC_FILES")?.let { java.io.File(it) } ?: return
         fun only(pattern: String) = dir.listFiles { f -> Regex(pattern).matches(f.name) }.orEmpty().single()
-        val rak = Boards.byId("meshtastic-rak4631")!!
+        val rak = named("RAK WisBlock 4631")!!
         val uf2 = only("firmware-rak4631-.*\\.uf2").let { Firmware(it.name, it.readBytes()) }
         val zip = only("firmware-rak4631-.*-ota\\.zip").let { Firmware(it.name, it.readBytes()) }
         kotlin.test.assertNull(uf2.problemFor(rak)); kotlin.test.assertNull(zip.problemFor(rak))
@@ -59,7 +61,7 @@ class CatalogTest {
         assertTrue(uf2.dfuImage(rak).firmware.copyOf(fromZip.size).contentEquals(fromZip))
         assertTrue(uf2.canCopyToDrive(rak))
         val pico = only("firmware-pico-.*\\.uf2").let { Firmware(it.name, it.readBytes()) }
-        kotlin.test.assertNull(pico.problemFor(Boards.byId("meshtastic-pico")!!))
+        kotlin.test.assertNull(pico.problemFor(Boards.anyPico))
         assertNotNull(pico.problemFor(rak))
         println("real Meshtastic nRF52/Pico files ok: ${uf2.name}, ${zip.name}, ${pico.name}")
     }

@@ -14,6 +14,9 @@ import java.io.ByteArrayOutputStream
  *
  * The board must already be in its bootloader. See [touchIntoBootloader] for getting it there.
  */
+/** Nothing answered the first packet: whatever is on the other end is not a bootloader waiting for an update. */
+class NotABootloaderException(message: String) : FlashException(message)
+
 class NrfSerialDfu(
     private val link: SerialLink,
     private val log: (String) -> Unit,
@@ -64,7 +67,7 @@ class NrfSerialDfu(
             if (attempt < 2) log("No acknowledgement for $what; sending it again.")
         }
         if (!anyAcknowledged) {
-            throw FlashException("The board did not answer as a bootloader, so nothing was written. Double-tap its RESET button to put it in its bootloader (the LED usually pulses slowly), then try again.")
+            throw NotABootloaderException("The board did not answer as a bootloader, so nothing was written. Double-tap its RESET button to put it in its bootloader (the LED usually pulses slowly), then try again.")
         }
         throw FlashException("The board stopped acknowledging ($what). It is still in its bootloader: unplug, replug, double-tap RESET and try again.")
     }
@@ -119,7 +122,13 @@ class NrfSerialDfu(
             link.setBaudRate(1200)
             link.setDtr(true)
             clock.sleep(100)
-            link.setDtr(false)
+            // The board restarts the instant DTR drops, often before it has acknowledged the request, so
+            // an error here is the board leaving USB as asked, not a failure.
+            try {
+                link.setDtr(false)
+            } catch (e: Exception) {
+                return
+            }
             clock.sleep(100)
         }
     }

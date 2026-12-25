@@ -79,6 +79,8 @@ object Uf2 {
     const val FAMILY_NRF52840 = 0xADA52840L
 
     /** Every UF2 family a Raspberry Pi RP2040 or RP2350 boot ROM can be given. */
+    val RP2040_FAMILIES = setOf(0xE48BFF56L)
+    val RP2350_FAMILIES = setOf(0xE48BFF57L, 0xE48BFF59L, 0xE48BFF5AL, 0xE48BFF5BL)
     val RP2_FAMILIES = setOf(0xE48BFF56L, 0xE48BFF57L, 0xE48BFF58L, 0xE48BFF59L, 0xE48BFF5AL, 0xE48BFF5BL)
 
     fun looksLikeUf2(data: ByteArray): Boolean =
