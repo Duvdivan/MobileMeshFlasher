@@ -1,7 +1,7 @@
 @ A tiny program for nRF52840 boards with an Adafruit-style bootloader. Sent to the board as if it were
 @ firmware, it erases every flash page between itself and the bootloader -- the old firmware and
-@ everything it stored: settings, identity, contacts -- and then restarts the board into its bootloader,
-@ ready for a fresh install.
+@ everything it stored: settings, identity, contacts -- and then restarts the board into its bootloader
+@ (serial-only mode, as when firmware is asked to enter it), ready for a fresh install.
 @
 @ It never touches the bootloader, the SoftDevice below it, or the pages above the bootloader. The upper
 @ limit is the bootloader address the chip itself records (UICR), and anything implausible there means
@@ -70,8 +70,8 @@ next:
         .thumb_func
 leave:
         ldr     r0, =0x40000000                 @ POWER
-        movs    r1, #0x57
-        str     r1, [r0, #0x51C]                @ GPREGRET = "stay in the bootloader and show its drive"
+        movs    r1, #0x4E                       @ the bootloader's serial-only mode, not the one with a USB drive:
+        str     r1, [r0, #0x51C]                @ a phone mounts the drive and complains when it then vanishes
         ldr     r0, =0xE000ED0C                 @ AIRCR
         ldr     r1, =0x05FA0004                 @ request a system reset
         str     r1, [r0]

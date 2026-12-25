@@ -75,6 +75,9 @@
                     android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                     android:text="Restart" />
             </LinearLayout>
+            <Button android:id="@+id/keyButton" style="@style/Button.Outline"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:text="Identity key" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

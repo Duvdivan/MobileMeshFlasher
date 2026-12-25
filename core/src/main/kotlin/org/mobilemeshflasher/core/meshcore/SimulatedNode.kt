@@ -19,6 +19,8 @@ open class SimulatedNode(role: String = "repeater") : SerialLink {
         "role" to role, "public.key" to "A1".repeat(32), "bootloader.ver" to "0.9.2-OTAFIX2.2",
     )
     private val readOnly = setOf("role", "public.key", "bootloader.ver")
+    var privateKey = "70".repeat(64)
+    private var pendingPublicKey: String? = null
     var password = "password"
     var powersaving = "off"
     val commands = mutableListOf<String>()
@@ -78,7 +80,19 @@ open class SimulatedNode(role: String = "repeater") : SerialLink {
         command.isEmpty() -> ""
         command == "ver" -> "v1.14.1 (Build: 01-Dec-2026)"
         command == "board" -> "RAK 4631"
-        command == "reboot" -> { rebooted = true; "" }
+        command == "reboot" -> { rebooted = true; pendingPublicKey?.let { settings["public.key"] = it }; pendingPublicKey = null; "" }
+        command == "get prv.key" -> "> $privateKey"
+        command.startsWith("set prv.key ") -> {
+            // As the firmware: exactly 128 hex characters, and not a key it judges invalid (here: one starting 00).
+            val key = command.removePrefix("set prv.key ")
+            if (key.length != 128 || key.any { it !in '0'..'9' && it.lowercaseChar() !in 'a'..'f' } || key.startsWith("00")) "Error, bad key"
+            else {
+                privateKey = key
+                val public = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+                pendingPublicKey = public
+                "OK, reboot to apply! New pubkey: $public"
+            }
+        }
         command == "advert" -> "OK - Advert sent"
         command == "clock" -> "12:00 - 24/12/2026 UTC"
         command == "neighbors" -> "AABBCCDD:120:44\n11223344:300:-12"

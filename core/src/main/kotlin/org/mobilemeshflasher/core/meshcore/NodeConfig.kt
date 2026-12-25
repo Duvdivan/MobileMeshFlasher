@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core.meshcore
 
+import org.mobilemeshflasher.core.FlashException
+
 /** What is known about the node on the other end of the cable. */
 class NodeInfo(
     val firmware: String?,
@@ -119,6 +121,29 @@ class NodeConfig(private val cli: MeshCli) {
         val a = answer.lowercase()
         if (a.startsWith("err") || "unknown" in a || "invalid" in a || a.startsWith("??")) return false
         return a.startsWith("ok") || a.startsWith("password now") || a.startsWith("on") || a.startsWith("off") || a.startsWith(">")
+    }
+
+    /**
+     * The node's private key as 128 hex characters, or null if it will not give it. Anyone holding it
+     * can pose as the node, so callers must not log or save it.
+     */
+    fun privateKey(): String? = value("prv.key")?.trim()?.takeIf { IdentityKey.problemWith(it) == null }
+
+    /**
+     * Replaces the node's identity with [key] and returns the public key the node says it now has.
+     * The node checks the key itself and keeps its old one if it refuses. Takes effect at the next restart.
+     */
+    fun setPrivateKey(key: String): String {
+        val clean = IdentityKey.clean(key)
+        IdentityKey.problemWith(clean)?.let { throw FlashException(it) }
+        val answer = text("set prv.key $clean") ?: throw FlashException("The node did not answer, so its key is unchanged as far as this app can tell. Read the settings again to check its public key.")
+        val a = answer.lowercase()
+        return when {
+            a.startsWith("ok") && "pubkey:" in a -> answer.substringAfterLast(':').trim()
+            "bad key" in a -> throw FlashException("The node refused that key (“$answer”). It accepts only a valid key whose public key does not begin with 00 or FF. Its identity is unchanged.")
+            "unknown" in a -> throw FlashException("This firmware cannot have its key set over the command line (“$answer”). Its identity is unchanged.")
+            else -> throw FlashException("The node answered “$answer”, which is not a confirmation. Read the settings again to check its public key.")
+        }
     }
 
     /** Sets the node's clock to [epochSeconds]. Returns the node's answer. */

@@ -35,6 +35,13 @@ class MainActivity : AppCompatActivity() {
     /** A board picked from the list. It overrides what the app works out for itself, until the app is closed. */
     private var manualBoard: Board? = null
 
+    /** True when [manualBoard] came from answering a "which of these two is it?" question, not from the list. */
+    private var manualFromQuestion = false
+
+    /** The answer given for the board on the cable when it announces a name two different boards share. */
+    private var lookalike: Pair<org.mobilemeshflasher.core.Lookalikes.Question, org.mobilemeshflasher.core.Lookalikes.Choice>? = null
+    private var asking = false
+
     /** The board in effect: the one picked by hand, else the one worked out from the cable and the file. */
     private var board: Board? = null
     private val bauds = listOf(921600, 460800, 115200)
@@ -53,7 +60,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val usbChanged = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = render(vm.state.value)
+        override fun onReceive(context: Context, intent: Intent) {
+            render(vm.state.value)
+            if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+            // An answer about "the board on the cable" belongs to that board. A board restarting into its
+            // bootloader also leaves USB for a moment, so wait and see whether anything comes back.
+            b.root.postDelayed({
+                if (!vm.state.value.busy && vm.usb.boards().isEmpty()) {
+                    lookalike = null
+                    if (manualFromQuestion) { manualBoard = null; manualFromQuestion = false }
+                    render(vm.state.value)
+                }
+            }, 5000)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +94,16 @@ class MainActivity : AppCompatActivity() {
         b.addExtraButton.setOnClickListener { pickExtra.launch(arrayOf("*/*")) }
         b.clearExtrasButton.setOnClickListener { vm.clearExtras() }
         b.eraseCheck.setOnCheckedChangeListener { _, _ -> render(vm.state.value) }
+        b.aboutText.text = "Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}\n" +
+            "Flashes firmware and bootloaders onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore nodes. " +
+            "It uses no network, location or storage permission. Source code, releases and issues:"
+        b.repoLink.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(REPO_URL)))
+            } catch (e: Exception) {
+                Toast.makeText(this, "No browser found. The address is $REPO_URL", Toast.LENGTH_LONG).show()
+            }
+        }
         b.copyLogButton.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Mobile Mesh Flasher log", vm.state.value.log))
@@ -132,6 +161,8 @@ class MainActivity : AppCompatActivity() {
         })
         list.setOnItemClickListener { _, _, position, _ ->
             manualBoard = shown[position].board
+            manualFromQuestion = false
+            lookalike = null                     // "Detect automatically" asks again; a choice from the list needs no answer
             dialog.dismiss()
             render(vm.state.value)
         }
@@ -156,6 +187,45 @@ class MainActivity : AppCompatActivity() {
         return id
     }
 
+    /**
+     * Some boards say the same thing on USB although they need different firmware. When the board on the
+     * cable is one of those, ask once which it is; the answer holds until the board is unplugged.
+     */
+    private fun askAboutLookalike() {
+        if (asking || lookalike != null || manualBoard != null || vm.state.value.busy) return
+        val device = vm.usb.boards().firstOrNull { vm.usb.familyOf(it) == ChipFamily.NRF52840 } ?: return
+        val question = org.mobilemeshflasher.core.Lookalikes.questionFor(device.productName) ?: return
+        asking = true
+        fun answer(choice: org.mobilemeshflasher.core.Lookalikes.Choice) {
+            asking = false
+            lookalike = question to choice
+            if (choice.board != null) { manualBoard = choice.board; manualFromQuestion = true }
+            vm.log("Board on the cable says “${device.productName}”; you said it is a ${choice.label.substringBefore(',')}.")
+            render(vm.state.value)
+        }
+        AlertDialog.Builder(this).setTitle(question.title).setMessage(question.text).setCancelable(false)
+            .setNegativeButton(question.choices[0].label.substringBefore(',')) { _, _ -> answer(question.choices[0]) }
+            .setPositiveButton(question.choices[1].label) { _, _ -> answer(question.choices[1]) }
+            .show()
+    }
+
+    /** A warning when the file's name points at the other board of a look-alike pair than the one the user named. */
+    private fun fileNameWarning(firmware: Firmware): String? =
+        lookalike?.let { (question, answer) -> org.mobilemeshflasher.core.Lookalikes.fileNameConflict(firmware.name, answer, question) }
+
+    /**
+     * Choosing a new file is the newer decision: a board picked by hand for the previous file, of another
+     * chip family, no longer applies. A board picked after the file was loaded is kept, and the file is
+     * then shown as not fitting it.
+     */
+    private fun dropStaleHandChoice(firmware: Firmware?) {
+        val fileFamily = firmware?.kind?.family ?: return
+        val chosen = manualBoard ?: return
+        if (chosen.family == fileFamily || manualFromQuestion) return
+        vm.log("The board chosen by hand (${chosen.label}) does not take this kind of file, so the choice was cleared.")
+        manualBoard = null
+    }
+
     private var resolved: Pair<List<Any?>, Board?>? = null
 
     /**
@@ -164,17 +234,16 @@ class MainActivity : AppCompatActivity() {
      * matters, and when even that cannot be told the app carries on with what it does know.
      */
     private fun resolveBoard(firmware: Firmware?): Board? {
-        // A file says for certain which chip family it is for, so a hand choice of another family is stale.
-        val fileFamily = firmware?.kind?.family
-        manualBoard?.let {
-            if (fileFamily == null || it.family == fileFamily) return it
-            vm.log("${it.label} was chosen by hand, but this file is for a different kind of chip, so the choice was dropped.")
-            manualBoard = null
-        }
+        manualBoard?.let { return it }
         val plugged = vm.usb.boards()
         val key = listOf(firmware) + plugged.map { Triple(it.vendorId, it.productId, it.productName) }
         resolved?.let { if (it.first == key) return it.second }
-        val family = firmware?.kind?.family ?: plugged.mapNotNull { vm.usb.familyOf(it) }.distinct().singleOrNull()
+        // The board on the cable comes first: a file left over from the last board must not decide what
+        // this one is. The file decides only when nothing is plugged in or the board's USB id is one that
+        // ESP32 and nRF52 boards share.
+        val family = plugged.mapNotNull { vm.usb.certainFamily(it) }.distinct().singleOrNull()
+            ?: firmware?.kind?.family
+            ?: plugged.mapNotNull { vm.usb.familyOf(it) }.distinct().singleOrNull()
         val found = when (family) {
             null -> null
             ChipFamily.ESP32 -> Boards.otherEsp32
@@ -254,10 +323,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(s: UiState) {
+        if (s.firmware !== shownFirmware) dropStaleHandChoice(s.firmware)
         val board = resolveBoard(s.firmware)
         this.board = board
         b.boardButton.text = manualBoard?.let { "Chosen by hand: ${it.label}  ·  change" } ?: "Choose board by hand (optional)"
         showDevice()
+        askAboutLookalike()
         val erasable = board?.family == ChipFamily.ESP32 || (board?.family == ChipFamily.NRF52840 && s.firmware?.kind != Firmware.Kind.NRF_BOOTLOADER)
         b.eraseCheck.visibility = if (erasable) View.VISIBLE else View.GONE
         b.espOptions.visibility = if (board?.family == ChipFamily.ESP32) View.VISIBLE else View.GONE
@@ -325,16 +396,18 @@ class MainActivity : AppCompatActivity() {
         }
         when {
             board == null -> {}
+            manualFromQuestion -> lines += "Board: ${board.label} (you said it is a ${lookalike?.second?.label ?: "different board"})"
             manualBoard != null -> lines += "Board: ${board.label} (chosen by hand)"
             board.family == ChipFamily.ESP32 -> lines += "ESP32-family board: nothing to choose. The chip is identified when flashing starts."
             board.family == ChipFamily.RP2 -> lines += "Pico board: flashed through its USB drive, which says which chip it has."
             board === Boards.otherNrf52 && known.isEmpty() -> lines += "This file is for an nRF52 board. Its model is worked out when one is plugged in."
             board === Boards.otherNrf52 -> lines += "nRF52 board, model not recognised. Update packages (.zip) work as they are. Choose the board by hand to have a .uf2 checked against it or to use the erase option."
             board.id == "bootloader-file" -> lines += "This bootloader is for: ${board.label}"
+            lookalike != null -> lines += "Recognised as: ${board.label} (you confirmed it is a ${lookalike?.second?.label?.substringBefore(',')})"
             else -> lines += "Recognised as: ${board.label}"
         }
         if (board != null && known.isNotEmpty() && known.none { vm.usb.couldBe(it, board.family) }) {
-            lines += if (manualBoard != null) "That is not the kind of board chosen by hand. Check the choice." else "The file is for a different kind of board than the one plugged in."
+            lines += "That is not the kind of board chosen by hand. Check the choice."
         }
         b.deviceText.text = lines.joinToString("\n")
     }
@@ -404,17 +477,20 @@ class MainActivity : AppCompatActivity() {
         }
         val text = StringBuilder()
         text.append("Replace the bootloader with\n${image.version ?: firmware.name}?")
-        text.append(if (manualBoard != null) "\n\nBoard chosen by hand: ${board.label}" else "\n\nThis file is a bootloader for: ${board.label}. Only continue if that is the board on the cable.")
+        text.append(if (manualFromQuestion) "\n\nBoard: ${board.label} (you said it is a ${lookalike?.second?.label})" else if (manualBoard != null) "\n\nBoard chosen by hand: ${board.label}" else "\n\nThis file is a bootloader for: ${board.label}. Only continue if that is the board on the cable.")
         // Running firmware says which board family it is; if that family does not take this bootloader, say so.
         val attached = vm.usb.find(ChipFamily.NRF52840)
         val seen = attached?.let { Boards.detectNrf52(it.productName) }
         val wanted = bootloaderBoardId(firmware)
-        if (seen != null && seen.bootloaders.isNotEmpty() && seen.bootloaders.none { it.boardId == wanted }) {
+        if (manualFromQuestion) {
+            text.append("\n\nThe board calls itself “${attached?.productName}” because it carries the other board's bootloader. That is expected, and is what this update replaces.")
+        } else if (seen != null && seen.bootloaders.isNotEmpty() && seen.bootloaders.none { it.boardId == wanted }) {
             text.append("\n\nCHECK THIS: the board on USB calls itself “${attached.productName}”, which looks like ${seen.label}, and that takes ${seen.bootloaders.joinToString(" or ") { it.boardId }}, not $wanted.")
         }
+        fileNameWarning(firmware)?.let { text.append("\n\nCHECK THIS: $it") }
         text.append("\n\n• A bootloader for the wrong board, or a cable pulled at the wrong moment, can leave the board needing a debug probe to recover.")
         text.append("\n• Use a good cable, keep the board powered, and do not touch it until the app says it is done.")
-        text.append("\n• The board's firmware is erased by this update. Flash firmware again afterwards; saved settings are normally kept.")
+        text.append("\n• The board's firmware is erased by this update. Afterwards an OTAFIX bootloader stays off USB, waiting for a Bluetooth update: the app will ask you to double-tap RESET, and then you flash firmware. Saved settings are normally kept.")
         AlertDialog.Builder(this)
             .setTitle("Update bootloader")
             .setMessage(text)
@@ -443,11 +519,16 @@ class MainActivity : AppCompatActivity() {
             text.append("\n\nThe board's current firmware is replaced. Keep the cable still until it finishes.")
             if (options.eraseFirst) text.append("\n\nEverything on the chip is erased first: old firmware, settings, identity and contacts. The board goes off USB for about 20 seconds while it erases. A separate flash chip, where a few boards keep a companion's contacts, is not reached.")
         }
+        fileNameWarning(firmware)?.let { text.append("\n\nCHECK THIS: $it") }
         AlertDialog.Builder(this)
             .setTitle("Flash firmware")
             .setMessage(text)
             .setPositiveButton("Flash") { _, _ -> vm.flash(board, options) }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    companion object {
+        const val REPO_URL = "https://github.com/Duvdivan/MobileMeshFlasher"
     }
 }

@@ -32,6 +32,10 @@ data class ConfigState(
     /** Goes up each time the settings are read afresh, telling the screen to rebuild its form. */
     val generation: Int = 0,
     val log: String = "",
+    /** The node's private key, held only while the screen shows it; never logged or saved. */
+    val revealedKey: String? = null,
+    /** The public key a node reported after its key was changed, until the screen has shown it. */
+    val newPublicKey: String? = null,
 )
 
 /** Owns the connection to a MeshCore node's command line and everything read from it. */
@@ -140,6 +144,26 @@ class ConfigViewModel(app: Application) : AndroidViewModel(app) {
         log("Advert: ${answer ?: "no answer"}")
         status(answer ?: "The node did not answer.")
     }
+
+    /** Gives the node the private key [key]. The key itself never reaches the log. */
+    fun setIdentityKey(key: String) = run("Changing the node's identity key…") {
+        val node = config ?: throw FlashException("Not connected.")
+        val public = node.setPrivateKey(key)
+        log("Identity key changed. New public key: $public (takes effect when the node restarts)")
+        _state.update { it.copy(newPublicKey = public) }
+        status("Identity key changed. Restart the node for it to take effect.")
+    }
+
+    fun revealIdentityKey() = run("Reading the node's identity key…") {
+        val node = config ?: throw FlashException("Not connected.")
+        val key = node.privateKey() ?: throw FlashException("The node did not give its private key. Older firmware cannot.")
+        log("Identity key read and shown on screen (not written here).")
+        _state.update { it.copy(revealedKey = key) }
+        status("Identity key shown.")
+    }
+
+    /** Called once the screen has shown a key or a new public key, so neither lingers. */
+    fun keyShown() = _state.update { it.copy(revealedKey = null, newPublicKey = null) }
 
     fun restart() = run("Restarting the node…") {
         val node = config ?: throw FlashException("Not connected.")

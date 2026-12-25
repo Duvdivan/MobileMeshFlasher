@@ -77,6 +77,7 @@ class ConfigActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("Restart node").setMessage("Restart the node now? Changes not yet written are lost.")
                 .setPositiveButton("Restart") { _, _ -> vm.restart() }.setNegativeButton("Cancel", null).show()
         }
+        b.keyButton.setOnClickListener { identityKeyMenu() }
         b.configCopyLog.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Mobile Mesh Flasher settings log", vm.state.value.log))
@@ -98,7 +99,7 @@ class ConfigActivity : AppCompatActivity() {
         b.connectButton.text = if (s.connected) "Read settings again" else "Connect and read settings"
         val show = if (s.connected) View.VISIBLE else View.GONE
         for (v in listOf(b.infoCard, b.fileRow, b.formContainer, b.actionRows)) v.visibility = show
-        for (v in listOf(b.connectButton, b.loadButton, b.saveButton, b.writeButton, b.writeRebootButton, b.clockButton, b.advertButton, b.rebootButton)) {
+        for (v in listOf(b.connectButton, b.loadButton, b.saveButton, b.writeButton, b.writeRebootButton, b.clockButton, b.advertButton, b.rebootButton, b.keyButton)) {
             v.isEnabled = !s.busy
         }
         s.info?.let { info ->
@@ -109,6 +110,16 @@ class ConfigActivity : AppCompatActivity() {
                 info.bootloader?.let { "Bootloader: $it" },
                 info.publicKey?.let { "Public key: $it" },
             ).joinToString("\n")
+        }
+        s.newPublicKey?.let { public ->
+            vm.keyShown()
+            AlertDialog.Builder(this).setTitle("Identity key changed")
+                .setMessage("The node accepted the key.\n\nNew public key:\n$public\n\nIt takes effect when the node restarts. Other nodes and apps will then see this as a new node: anything that knew the old public key (contacts, saved logins, neighbour lists) has to learn the new one.")
+                .setPositiveButton("Restart node now") { _, _ -> vm.restart() }.setNegativeButton("Later", null).show()
+        }
+        s.revealedKey?.let { key ->
+            vm.keyShown()
+            showIdentityKey(key)
         }
         if (s.connected && s.generation != shownGeneration) {
             shownGeneration = s.generation
@@ -214,14 +225,93 @@ class ConfigActivity : AppCompatActivity() {
 
     private fun choosePreset() {
         val presets = MeshCoreFields.presets
-        AlertDialog.Builder(this)
+        // Each preset is a row of its own: the name, then its radio settings smaller and dimmer beneath,
+        // with room and a rule between one preset and the next.
+        val adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, presets.map { it.title }) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(14), dp(24), dp(14))
+                    addView(TextView(context).apply { setTextAppearance(R.style.Type_Body) })
+                    addView(TextView(context).apply { setTextAppearance(R.style.Type_Mono); typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, dp(3), 0, 0); alpha = 0.7f })
+                }
+                val preset = presets[position]
+                val parts = preset.radio.split(',')
+                (row.getChildAt(0) as TextView).text = preset.title
+                (row.getChildAt(1) as TextView).text =
+                    if (parts.size == 4) "${parts[0]} MHz  ·  ${parts[1]} kHz  ·  SF${parts[2]}  ·  CR${parts[3]}" else preset.radio
+                return row
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Regional preset")
-            .setItems(presets.map { "${it.title}\n${it.radio}" }.toTypedArray()) { _, which ->
+            .setAdapter(adapter) { _, which ->
                 setValue("radio", presets[which].radio)
                 toast("Filled in ${presets[which].title}. Check it matches your local mesh, then write.")
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dialog.listView.divider = android.graphics.drawable.ColorDrawable(0x33FFFFFF)
+        dialog.listView.dividerHeight = dp(1)
+        dialog.show()
+    }
+
+    // ---- identity key --------------------------------------------------------------------------
+
+    private fun identityKeyMenu() {
+        val options = arrayOf("Generate a new random key", "Enter a key", "Show this node's key, to back it up")
+        AlertDialog.Builder(this).setTitle("Identity key")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> confirmNewKey(org.mobilemeshflasher.core.meshcore.IdentityKey.generate(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }), generated = true)
+                    1 -> enterKey()
+                    else -> AlertDialog.Builder(this).setTitle("Show identity key")
+                        .setMessage("The private key is the node's identity. Anyone who has it can pose as this node. It is shown on screen only: not written to the log, and never put in a saved settings file.")
+                        .setPositiveButton("Show") { _, _ -> vm.revealIdentityKey() }.setNegativeButton("Cancel", null).show()
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun enterKey() {
+        val input = EditText(this).apply {
+            hint = "128 hex characters"
+            typeface = android.graphics.Typeface.MONOSPACE
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 3
+        }
+        val box = LinearLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+        AlertDialog.Builder(this).setTitle("Enter a key")
+            .setMessage("Paste a MeshCore private key: 128 hex characters, as another node shows with “Show this node's key” or `get prv.key`.")
+            .setView(box)
+            .setPositiveButton("Continue") { _, _ ->
+                val problem = org.mobilemeshflasher.core.meshcore.IdentityKey.problemWith(input.text.toString())
+                if (problem != null) toast(problem) else confirmNewKey(input.text.toString(), generated = false)
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmNewKey(key: String, generated: Boolean) {
+        val what = if (generated) "Give this node a new, random identity?" else "Give this node the identity in the key you entered?"
+        AlertDialog.Builder(this).setTitle("Change identity key")
+            .setMessage("$what\n\nIts public key changes, so other nodes and apps will see it as a different node. The key it has now is replaced; back it up first if you may want it again.\n\nThe node checks the key and keeps its old one if it refuses.")
+            .setPositiveButton("Change key") { _, _ -> vm.setIdentityKey(key) }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showIdentityKey(key: String) {
+        val text = TextView(this).apply {
+            setTextAppearance(R.style.Type_Mono); typeface = android.graphics.Typeface.MONOSPACE
+            this.text = key.chunked(32).joinToString("\n"); setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0)
+        }
+        AlertDialog.Builder(this).setTitle("This node's private key").setView(text)
+            .setPositiveButton("Copy") { _, _ ->
+                val clip = ClipData.newPlainText("MeshCore private key", key)
+                // ask Android not to show the key in its clipboard preview
+                clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+                toast("Private key copied. Paste it somewhere safe, then clear the clipboard.")
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     // ---- writing -------------------------------------------------------------------------------

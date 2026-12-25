@@ -101,12 +101,76 @@ class BoardDetectTest {
         assertNotNull(file.problemFor(Boards.forBootloaderId("WisBlock-RAK3401-Board")!!))
     }
 
+    @Test fun `a Board-ID with a space in it is read whole`() {
+        // The real OTAFIX bootloader for the Wio Tracker L1 names its board "TRACKER L1". Reading only
+        // "TRACKER" made the app refuse the right file for the right board.
+        val file = Firmware("wio_tracker_l1_bootloader-0.9.2-OTAFIX2.2.uf2", golden("bootloader_wio_tracker_l1_otafix2.2.uf2"))
+        assertEquals(Firmware.Kind.NRF_BOOTLOADER, file.kind)
+        val info = org.mobilemeshflasher.core.nrf.BootloaderUf2.read(file.bytes)
+        assertEquals("TRACKER L1", info.boardId)
+        assertEquals(0x28861667L, info.usbId)
+        val named = assertNotNull(Boards.forBootloaderId(info.boardId))               // with no board chosen
+        assertNull(file.problemFor(named))
+        val detected = assertNotNull(Boards.detectNrf52("Seeed Wio Tracker L1"))      // as the board on the cable
+        assertNull(file.problemFor(detected))
+        assertEquals(org.mobilemeshflasher.core.nrf.DfuImage.Target.BOOTLOADER, file.dfuImage(detected).target)
+        assertNull(Boards.bootloaderMismatch(info.boardId, "Wio Tracker L1"))         // what its bootloader calls itself
+        assertNotNull(file.problemFor(Boards.detectNrf52("WisCore RAK4631 Board")!!)) // and still refused for a RAK
+        // the two RAK files, whose names have no space, read as before
+        assertEquals("WisBlock-RAK4631-Board", org.mobilemeshflasher.core.nrf.BootloaderUf2.read(golden("bootloader_rak4631_otafix2.2.uf2")).boardId)
+    }
+
     @Test fun `a bootloader file for another board is caught by the installed bootloader's name`() {
         assertNull(Boards.bootloaderMismatch("WisBlock-RAK4631-Board", "WisBlock RAK4631"))
         val why = assertNotNull(Boards.bootloaderMismatch("WisBlock-RAK3401-Board", "WisBlock RAK4631"))
         assertTrue("WisBlock-RAK4631-Board" in why && "WisBlock-RAK3401-Board" in why)
         assertNull(Boards.bootloaderMismatch("WisBlock-RAK4631-Board", "a bootloader nobody published"))   // proves nothing
         assertNull(Boards.bootloaderMismatch("WisBlock-RAK4631-Board", null))
+    }
+
+    @Test fun `a board saying it is a RAK4631 may be a RAK3401, so the user is asked`() {
+        // A new RAK3401 arrived carrying the RAK4631's bootloader; Meshtastic's RAK3401 firmware uses the RAK4631's name too.
+        for (name in listOf("WisCore RAK4631 Board", "WisBlock RAK4631", " wisblock rak4631 ")) {
+            val q = assertNotNull(Lookalikes.questionFor(name), name)
+            assertEquals(listOf("4631", "3401"), q.choices.map { it.fileWord })
+            assertNull(q.choices[0].board)                                        // keep what the name gave
+            val rak3401 = assertNotNull(q.choices[1].board)
+            assertEquals(listOf("WisBlock-RAK3401-Board"), rak3401.bootloaders.map { it.boardId })
+            // the real RAK3401 bootloader file is then accepted, and the RAK4631 one refused
+            assertNull(Firmware("b.uf2", golden("bootloader_rak3401_otafix2.3.uf2")).problemFor(rak3401))
+            assertNotNull(Firmware("b.uf2", golden("bootloader_rak4631_otafix2.2.uf2")).problemFor(rak3401))
+        }
+        assertTrue(Boards.all.any { "3401" in it.label && "WisCore RAK4631 Board" in it.usbNames }, "published data shows a 3401 using the 4631's name")
+        // a board that says what it is gets no question
+        for (name in listOf("WisCore RAK3401 Board", "WisBlock RAK3401", "Seeed Wio Tracker L1", null, "")) assertNull(Lookalikes.questionFor(name))
+    }
+
+    @Test fun `a file named for the other board of the pair is pointed out`() {
+        val q = Lookalikes.questionFor("WisCore RAK4631 Board")!!
+        val (is4631, is3401) = q.choices
+        assertNotNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is3401, q))
+        assertNotNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is4631, q))
+        assertNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is3401, q))
+        assertNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is4631, q))
+        assertNull(Lookalikes.fileNameConflict("firmware.zip", is3401, q))            // a name that says nothing
+        assertNull(Lookalikes.fileNameConflict("rak3401_for_4631_carrier.zip", is3401, q))   // names both: no claim either way
+    }
+
+    @Test fun `after a bootloader update the board's name says whether the new one is running`() {
+        // As it happened: a RAK3401 carrying the RAK4631's bootloader was given the RAK3401's.
+        val expected = assertNotNull(Boards.bootloaderModel("WisBlock-RAK3401-Board"))
+        assertEquals("WisBlock RAK3401", expected)
+        assertTrue(Boards.bootloaderUpdateVerdict(expected, "WisBlock RAK4631", "WisBlock RAK3401").startsWith("Confirmed"))
+        // the old bootloader is still there
+        assertTrue("does not seem" in Boards.bootloaderUpdateVerdict(expected, "WisBlock RAK4631", "WisBlock RAK4631"))
+        // same board, newer version: the name cannot tell
+        assertTrue("cannot be confirmed" in Boards.bootloaderUpdateVerdict(expected, "WisBlock RAK3401", "WisBlock RAK3401"))
+        // nothing to compare with
+        assertTrue("does not say" in Boards.bootloaderUpdateVerdict(null, "x", "y"))
+        assertTrue("does not say" in Boards.bootloaderUpdateVerdict(expected, "WisBlock RAK4631", null))
+        assertTrue("does not know" in Boards.bootloaderUpdateVerdict(expected, "WisBlock RAK4631", "Some Other Bootloader"))
+        assertNull(Boards.bootloaderModel("No-Such-Board"))
+        assertEquals("Wio Tracker L1", Boards.bootloaderModel("TRACKER L1"))
     }
 
     @Test fun `asking for the bootloader survives the board leaving USB mid-request`() {

@@ -62,7 +62,7 @@ def run(load_at, bootloader_at, entry_vector=1, ready_after=3):
     except UcError as e:
         raise SystemExit(f"emulation failed at load {load_at:#x}, bootloader {bootloader_at:#x}: {e}")
     assert writes and writes[-1] == (AIRCR, 0x05FA0004), "must end by requesting a reset"
-    assert writes[-2] == (POWER + 0x51C, 0x57), "must ask for the bootloader before resetting"
+    assert writes[-2] == (POWER + 0x51C, 0x4E), "must ask for the serial-only bootloader before resetting"
     assert uc.mem_read(0x27000, PAGE) == page, "the running copy must survive"
     other = [w for w in writes[:-2] if w[0] not in (NVMC + 0x504, NVMC + 0x508)]
     assert not other, f"unexpected register writes: {other}"

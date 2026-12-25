@@ -133,6 +133,26 @@ object Boards {
         return group("bootloader-file", members, members.flatMap { it.bootloaders }.filter { it.boardId == boardId }, boardId)
     }
 
+    /** The USB product name the bootloader with [boardId] announces, or null if it is not known. */
+    fun bootloaderModel(boardId: String?): String? =
+        nrf.flatMap { it.bootloaders }.firstOrNull { it.boardId == boardId && it.model.isNotEmpty() }?.model
+
+    /**
+     * What a board's USB name says about a bootloader update that was just sent. [expected] is the name
+     * the new bootloader announces, [before] the name the old one announced, [now] what the board says
+     * since coming back. A name only proves something when the update changes it.
+     */
+    fun bootloaderUpdateVerdict(expected: String?, before: String?, now: String?): String {
+        val same = { a: String?, b: String? -> norm(a).isNotEmpty() && norm(a) == norm(b) }
+        return when {
+            expected == null || norm(now).isEmpty() -> "The board is back in a bootloader. Its USB name does not say which version."
+            same(now, expected) && !same(before, expected) -> "Confirmed: the bootloader now calls itself “${now?.trim()}”, the name of the one in the file."
+            same(now, expected) -> "The bootloader calls itself “${now?.trim()}”, as it did before: the name is the same for every version, so the version cannot be confirmed from USB."
+            norm(now) in byBootloaderName -> "The board still calls itself “${now?.trim()}”, not “$expected”: the new bootloader does not seem to have been installed."
+            else -> "The board is back in a bootloader calling itself “${now?.trim()}”, which this app does not know. The file's bootloader would say “$expected”."
+        }
+    }
+
     /**
      * Why a bootloader file with [fileBoardId] should not go on a board whose installed bootloader calls
      * itself [productName], or null. Only a name this catalogue knows, belonging to other boards, counts:

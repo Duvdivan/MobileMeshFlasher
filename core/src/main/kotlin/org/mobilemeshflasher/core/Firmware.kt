@@ -30,7 +30,7 @@ class Firmware(val name: String, val bytes: ByteArray) {
     fun problemFor(board: Board): String? = try {
         when {
             kind == Kind.UNKNOWN -> "This is ${kind.label}. ESP32 boards take a .bin; nRF52 boards take a .zip update package or a .uf2; Pico boards take a .uf2."
-            kind.family != board.family -> "This file is for a different chip (${kind.label}) and cannot go on ${board.label}. Pick the matching board or a different file."
+            kind.family != board.family -> "This file is ${kind.label}, which is for a different kind of chip than this board (${board.label}). Choose a file made for this board."
             board.family == ChipFamily.ESP32 -> { espImage(); null }
             board.family == ChipFamily.RP2 -> { picoUf2(board); null }
             else -> { dfuImage(board); null }

@@ -60,6 +60,17 @@ class UsbAccess(private val context: Context) {
         return device.vendorId == SEEED || (familyOf(device) == null && hasInterface(device, UsbConstants.USB_CLASS_CDC_DATA))
     }
 
+    /**
+     * The chip family of [device] when its USB identity leaves no doubt, else null. Seeed's vendor id is
+     * shared by ESP32 and nRF52 boards, so for those the product name must be one an nRF52 board is known
+     * to announce, or the board must be showing a bootloader drive.
+     */
+    fun certainFamily(device: UsbDevice): ChipFamily? = when {
+        !isAmbiguous(device) -> familyOf(device)
+        device.vendorId == SEEED && (Boards.detectNrf52(device.productName) != null || nrfState(device) != BootState.UNKNOWN) -> ChipFamily.NRF52840
+        else -> null
+    }
+
     /** True when [device] can be the board the user chose: its id says so, or its id says nothing either way. */
     fun couldBe(device: UsbDevice, family: ChipFamily): Boolean =
         familyOf(device) == family || (family == ChipFamily.ESP32 && isAmbiguous(device))

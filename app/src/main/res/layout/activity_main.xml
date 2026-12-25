@@ -137,8 +137,20 @@
         </LinearLayout>
         <TextView android:id="@+id/logText" android:textAppearance="@style/Type.Mono" android:fontFamily="monospace"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
-        <TextView android:textAppearance="@style/Type.Muted" android:textSize="11sp"
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="24dp"
+            android:background="#33FFFFFF" />
+        <TextView android:textAppearance="@style/Type.Section"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:text="About" />
+        <TextView android:id="@+id/aboutText" android:textAppearance="@style/Type.Muted"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+            android:text="Mobile Mesh Flasher" />
+        <TextView android:id="@+id/repoLink" android:textAppearance="@style/Type.Muted" android:textColor="#60A5FA"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingTop="10dp" android:paddingBottom="10dp" android:minHeight="44dp"
+            android:text="github.com/Duvdivan/MobileMeshFlasher" />
+        <TextView android:textAppearance="@style/Type.Muted" android:textSize="11sp"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="Independent, open-source (MIT). Not an official MeshCore, Meshtastic, Heltec or RAK app." />
     </LinearLayout>
 </ScrollView>

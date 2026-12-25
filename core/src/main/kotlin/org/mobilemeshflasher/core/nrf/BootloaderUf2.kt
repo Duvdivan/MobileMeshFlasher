@@ -76,7 +76,7 @@ object BootloaderUf2 {
         val bootAddress = uicrWord(UICR_START + 0x14)
         val paramPage = uicrWord(UICR_START + 0x18)
         if ((bootAddress != null && bootAddress != REGION_START) || (paramPage != null && paramPage != REGION_END)) {
-            throw FlashException("This bootloader file expects a different memory layout from the one on RAK boards. It will not be sent.")
+            throw FlashException("This bootloader file expects a different memory layout from the one nRF52840 boards with this kind of bootloader have. It will not be sent.")
         }
 
         val settingsAt = findSettings(image)
@@ -84,7 +84,9 @@ object BootloaderUf2 {
         val usbId = setting(image, settingsAt, CFG_BOARD_USB_ID)
 
         val text = String(image, Charsets.ISO_8859_1)
-        val boardId = Regex("Board-ID: ([!-~]+)").find(text)?.groupValues?.get(1)
+        // Each is one line of the bootloader's INFO_UF2.TXT. A Board-ID may contain spaces ("TRACKER L1"),
+        // so it runs to the end of its line, not to the first space.
+        val boardId = Regex("Board-ID: ([ -~]+)").find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
         val version = Regex("UF2 Bootloader ([!-~]+)").find(text)?.groupValues?.get(1)
         return Info(image, version, boardId, usbId)
     }
@@ -116,7 +118,7 @@ object BootloaderUf2 {
         }
         val info = read(file)
         val match = board.bootloaders.firstOrNull { it.boardId == info.boardId }
-            ?: throw FlashException("This bootloader is for “${info.boardId ?: "an unnamed board"}”, but you chose ${board.label}, which takes ${board.bootloaders.joinToString(" or ") { "“${it.boardId}”" }}. A bootloader for the wrong board can leave it unusable, so this app will not send it.")
+            ?: throw FlashException("This bootloader is for “${info.boardId ?: "an unnamed board"}”, but the board is ${board.label}, which takes ${board.bootloaders.joinToString(" or ") { "“${it.boardId}”" }}. A bootloader for the wrong board can leave it unusable, so this app will not send it.")
         if (info.usbId != match.usbId) {
             throw FlashException("This bootloader names ${board.label}'s board but a different USB id (%s), so it is not the published build for it. It will not be sent.".format(info.usbId?.let { "%04X:%04X".format(it shr 16, it and 0xFFFF) } ?: "none"))
         }

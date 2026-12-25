@@ -134,7 +134,8 @@ class FlashViewModel(app: Application) : AndroidViewModel(app) {
                         // A board only restarts once it has every block of the file, so this is its "accepted".
                         log("The drive went away: the board took the file and restarted.")
                         log("SUCCESS")
-                        status("Done: the board accepted the file and restarted. Android may say the drive was removed unexpectedly; that is normal here.", 100)
+                        val after = if (firmware.kind == Firmware.Kind.NRF_BOOTLOADER) " If the board has firmware it starts it. If it has none, an OTAFIX bootloader waits for a Bluetooth update and stays off USB: double-tap RESET to bring it back, then flash firmware." else ""
+                        status("Done: the board accepted the file and restarted.$after Android may say the drive was removed unexpectedly; that is normal here.", 100)
                     }
                     written < firmware.bytes.size -> {
                         log("FAILED: the copy stopped part-way and the drive is still there.")

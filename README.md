@@ -22,8 +22,12 @@ each keeping the other project's name for it as an alias.
 
 The app works the board out from the cable and the file:
 
-- **The file** says which chip family it is for (ESP32 image, nRF52 package or `.uf2`, Pico `.uf2`),
-  and a bootloader update names the board it was built for.
+- **The board on the cable** comes first: its USB identity says which chip family it is, and a file
+  that is for another family is shown as not fitting it. (An earlier version let a file left over from
+  the previous board decide, which hid a plugged-in Heltec V4 behind an nRF52 file.)
+- **The file** says which chip family it is for (ESP32 image, nRF52 package or `.uf2`, Pico `.uf2`)
+  when nothing is plugged in, or when the board's USB id is one that ESP32 and nRF52 boards share. A
+  bootloader update names the board it was built for.
 - **ESP32 and Pico boards** need nothing more. An ESP32's chip and flash size are read from the chip
   when flashing starts; a Pico's drive says which chip it has.
 - **nRF52 boards** are recognised by the name they announce on USB, which gives the one thing that
@@ -33,6 +37,12 @@ The app works the board out from the cable and the file:
   that announces it has the same layout.
 - An nRF52 board the app cannot recognise can still take a `.zip` update package, which the bootloader
   places itself. Only a `.uf2` check and the erase option need the model.
+
+**Boards that say the same thing.** RAK3401 boards (the 1 W core) have been found shipped carrying the
+RAK4631's bootloader, and Meshtastic's RAK3401 firmware announces the RAK4631's name too, so a RAK3401
+can look exactly like a RAK4631. The two need different firmware and different bootloader updates. When
+a board announces itself as a RAK4631 the app asks once which it is; the answer holds until the board
+is unplugged. If the file's name then mentions the other model, the confirmation says so.
 
 *Choose board by hand* is there for that last case and for overriding a wrong guess. It lists the nRF52
 models; ESP32 and Pico boards appear when searched for, for anyone who wants to see their board's name.
@@ -53,7 +63,10 @@ Ticking *Erase everything first* gives a fresh install.
 the pages where firmware keeps settings, identity and contacts. So the app first sends a 364-byte
 program of its own as if it were firmware (`tools/eraser/erase.S`). It erases every page between itself
 and the bootloader, then restarts the board into its bootloader, and the app flashes the real firmware.
-The board is off USB for about 20 seconds while it erases.
+The board is off USB for about 20 seconds while it erases. It asks for the bootloader's serial-only
+mode, the one without a USB drive: a phone mounts a bootloader's drive, and Samsung phones then warn
+"A USB storage device was removed unsafely" when flashing makes it disappear. (A board put in its
+bootloader by double-tapping RESET does show its drive, and that harmless warning can still appear.)
 
 - The upper limit is the bootloader address the chip itself records (UICR). If that is not a
   page-aligned address above the program and inside the chip, nothing is erased.
@@ -178,6 +191,16 @@ bootloader where the application starts, so the application is erased and must b
 afterwards (settings live at the top of flash and are not in the erased part). The MBR then copies
 the bootloader into place, exactly as it does for the drive method.
 
+**After the update the board stays off USB.** With no firmware to start, a stock Adafruit bootloader
+shows up on USB, but an OTAFIX bootloader waits for a Bluetooth update instead (its `main.c` defaults to
+OTA when there is no valid application and no explicit request). So the app expects the board to leave
+USB and stay away, asks for a double-tap of RESET, and watches for up to three minutes. When the board
+returns, its USB name is compared with the name the new bootloader announces: a changed name confirms
+the update; an unchanged one proves nothing when the same board's bootloader was only brought up to
+date. Then flash firmware.
+
+A Board-ID may contain a space ("TRACKER L1", the Wio Tracker L1); it is read to the end of its line.
+
 ## Copying onto a board's drive
 
 A Pico's boot ROM has no serial update: it takes a `.uf2` copied onto the USB drive it shows when plugged
@@ -204,6 +227,15 @@ left off the form.
 A saved settings file is a small JSON document of setting names and values. It never contains a
 node's identity: the private key is not read, so each node a file is loaded onto keeps its own. The
 admin password is included only if you typed one and agree to store it in plain text.
+
+**Identity key.** A node's private key is its identity; its public key, the address other nodes know
+it by, follows from it. *Identity key* offers three things: give the node a new random key, enter a key
+(128 hex characters, MeshCore's own format), and show the node's key so it can be backed up or moved to
+a replacement board. A new key is generated the way the firmware generates one (SHA-512 of 32 random
+bytes, clamped). The node checks any key itself, keeps its old one if it refuses, and reports the new
+public key; the change takes effect at the next restart. The private key is shown on screen only when
+asked for: it is never written to the log or to a saved settings file, and reading the settings never
+asks the node for it.
 
 The console is a plain serial terminal at 115200 baud: typed lines are sent, whatever the board prints
 is shown. It works with anything that has a text command line, not only MeshCore.
@@ -268,20 +300,36 @@ The reference files in `core/src/test/resources/golden` come from those tools th
 
 ## What has run on real boards
 
-Version 0.6.0, on the owner's phone (2026-12-24):
+On the owner's phone (2026-12-24):
 
-- **RAK4631:** a MeshCore repeater package flashed and restarted into it, and the node settings screen
-  worked against it. The first attempt stopped with "controlTransfer failed": the board restarted into
-  its bootloader before acknowledging the request to do so. Fixed in 0.7.0.
-- **Seeed Wio Tracker L1 Pro:** a companion `.uf2` and a repeater package were both accepted. The app
-  wrongly took the running firmware for the bootloader (same USB id), so it reported "back in its
-  bootloader" after each flash and node settings refused to connect. Fixed in 0.7.0.
+- **RAK4631, version 0.7.0:** four runs of erase-then-flash (MeshCore 1.19 companion, repeater, room
+  server, and a custom power-saving repeater build). Each time the erase program was accepted, the
+  board came back in its bootloader about 18 seconds later, and the firmware then flashed and started.
+  Node settings worked against the repeater.
+- **RAK3401 that arrived carrying the RAK4631's bootloader, version 0.7.0:** the app refused the
+  RAK3401 bootloader file until the board was chosen by hand, then sent it over the cable. The board
+  left USB and stayed off it until RESET was double-tapped; its drive then reported "WisBlock RAK3401
+  Board", OTAFIX 2.3. This is the first bootloader update this app has done on real hardware. The same
+  file was then also copied to the drive, and RAK3401 firmware erased-and-flashed, both successfully.
+- **Heltec V4 (ESP32-S3, 16 MB), version 0.7.0:** the first ESP32 flash on real hardware. Chip and
+  flash size were read from the board, the whole flash erased (51 s), a merged MeshCore companion image
+  written at 0x0 (12.7 s) and verified against the file.
+- **Seeed Wio Tracker L1 Pro, version 0.7.0:** two erase-then-flash runs (companion `.uf2`, repeater
+  package) worked, with the bootloader and firmware told apart correctly.
+- **Seeed Wio Tracker L1 Pro, version 0.6.0:** a companion `.uf2` and a repeater package were both
+  accepted. That version took the running firmware for the bootloader (same USB id) and so reported
+  "back in its bootloader" and refused node settings; fixed in 0.7.0.
+- **Found in use and fixed in 0.8.0:** the Wio Tracker L1's bootloader file was refused because its
+  Board-ID, "TRACKER L1", was read only up to the space; a new RAK3401 was recognised as a RAK4631
+  (see "Boards that say the same thing"); the erase step left a bootloader drive mounted, which made
+  the phone warn about unsafe removal; and after a bootloader update the app reported the board as
+  not having come back, when staying off USB is what an OTAFIX bootloader does.
 
-Not yet run on a real board: everything new in 0.7.0 (board recognition, the fixes above, and the
-nRF52 erase step, which is proved only in an emulator), any ESP32 flash, any bootloader update, Pico
-drive copy on a real phone, and Meshtastic's three-file install. Meshtastic's ESP32 install was checked
-against two boards' release files, one per partition layout family (8 MB ESP32-S3, 4 MB ESP32); the other
-73 rest on the same rule, reading the image's own partition table.
+Not yet run on a real board: everything new in 0.8.0 (including the erase program's change to the
+serial-only bootloader mode, the identity key actions, and the wait-for-double-tap after a bootloader
+update), ESP32 boards other than the Heltec V4 (including any with a USB-serial bridge chip), Pico drive copy on a real phone, and Meshtastic's three-file install. Meshtastic's ESP32 install was
+checked against two boards' release files, one per partition layout family (8 MB ESP32-S3, 4 MB ESP32);
+the other 73 rest on the same rule, reading the image's own partition table.
 
 A bootloader update that goes wrong can need a debug probe (SWD) to recover. If a flash or the erase
 step stops part-way, both chip families stay recoverable: the ESP32's ROM bootloader cannot be
