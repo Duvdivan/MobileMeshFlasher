@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         b.repoLink.setOnClickListener(openRepo)
+        b.sourcesButton.setOnClickListener { showFirmwareSources() }
         b.cherryIcon.setOnClickListener(openRepo)
         b.copyLogButton.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -236,6 +237,47 @@ class MainActivity : AppCompatActivity() {
         if (chosen.family == fileFamily || manualFromQuestion) return
         vm.log("The board chosen by hand (${chosen.label}) does not take this kind of file, so the choice was cleared.")
         manualBoard = null
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No browser found. The address is $url", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Where firmware is published. The app itself has no network access, so each opens in the browser. */
+    private fun showFirmwareSources() {
+        val sources = org.mobilemeshflasher.core.FirmwareSources.all
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, sources.map { it.name }) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val row = (convertView as? android.widget.LinearLayout) ?: android.widget.LinearLayout(context).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(12), dp(24), dp(12))
+                    addView(android.widget.TextView(context).apply { setTextAppearance(R.style.Type_Body) })
+                    addView(android.widget.TextView(context).apply { setTextAppearance(R.style.Type_Muted); textSize = 13f; setPadding(0, dp(2), 0, 0) })
+                    addView(android.widget.TextView(context).apply { setTextAppearance(R.style.Type_Muted); textSize = 12f; setTextColor(0xFF60A5FA.toInt()); setPadding(0, dp(2), 0, 0) })
+                }
+                val source = sources[position]
+                (row.getChildAt(0) as android.widget.TextView).text = source.name
+                (row.getChildAt(1) as android.widget.TextView).text = source.about
+                (row.getChildAt(2) as android.widget.TextView).text = source.url.removePrefix("https://")
+                return row
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Where to get firmware")
+            .setAdapter(adapter) { _, which -> openInBrowser(sources[which].url) }
+            .setNegativeButton("Close", null).create()
+        dialog.listView.divider = android.graphics.drawable.ColorDrawable(0x33FFFFFF)
+        dialog.listView.dividerHeight = dp(1)
+        dialog.listView.addFooterView(android.widget.TextView(this).apply {
+            setTextAppearance(R.style.Type_Muted); textSize = 12f; setPadding(dp(24), dp(12), dp(24), dp(4))
+            text = "Each opens in your browser; download the file, then come back and choose it. Community firmware is made and supported by its own authors."
+        }, null, false)
+        dialog.show()
     }
 
     private var bundleDialog: AlertDialog? = null
@@ -451,7 +493,7 @@ class MainActivity : AppCompatActivity() {
             board == null -> {}
             manualFromQuestion -> lines += "Board: ${board.label} (you said it is a ${lookalike?.second?.label ?: "different board"})"
             manualBoard != null -> lines += "Board: ${board.label} (chosen by hand)"
-            board.family == ChipFamily.ESP32 -> lines += "ESP32-family board: nothing to choose. The chip is identified when flashing starts."
+            board.family == ChipFamily.ESP32 -> lines += "ESP32-family board. USB does not say which model it is, so the app cannot name it: use firmware made for your board. The exact chip and flash size are read when flashing starts, and firmware built for another chip is refused."
             board.family == ChipFamily.RP2 -> lines += "Pico board: flashed through its USB drive, which says which chip it has."
             board === Boards.otherNrf52 && known.isEmpty() -> lines += "This file is for an nRF52 board. Its model is worked out when one is plugged in."
             board === Boards.otherNrf52 -> lines += "nRF52 board, model not recognised. Update packages (.zip) work as they are. Choose the board by hand to have a .uf2 checked against it or to use the erase option."

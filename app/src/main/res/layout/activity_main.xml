@@ -68,9 +68,16 @@
                 <TextView android:textAppearance="@style/Type.Muted"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="Firmware for a companion, repeater, room server or observer, an nRF52 bootloader update, or a whole Meshtastic release zip: the app finds the files for your board in it." />
-                <Button android:id="@+id/browseButton" style="@style/Button.Outline"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" android:text="Choose file" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:layout_marginTop="8dp" android:gravity="center_vertical">
+                    <Button android:id="@+id/browseButton" style="@style/Button.Outline"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Choose file" />
+                    <Button android:id="@+id/sourcesButton" style="@style/Button.Quiet"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp" android:textAllCaps="false"
+                        android:text="Where to get firmware" />
+                </LinearLayout>
                 <TextView android:id="@+id/fileText" android:textAppearance="@style/Type.Body.Small"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" android:text="No file chosen" />

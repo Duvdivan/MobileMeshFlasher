@@ -42,6 +42,9 @@ The app works the board out from the cable and the file:
 - **The file** says which chip family it is for (ESP32 image, nRF52 package or `.uf2`, Pico `.uf2`)
   when nothing is plugged in, or when the board's USB id is one that ESP32 and nRF52 boards share. A
   bootloader update names the board it was built for.
+- **An ESP32 board's model cannot be told.** USB carries the chip maker's or the bridge chip's id, not
+  the board's, so a Heltec V3 and any other ESP32 board with the same bridge chip look alike. The app
+  says so and names only the chip family; it is up to you to use firmware made for your board.
 - **ESP32 and Pico boards** need nothing more. An ESP32's chip and flash size are read from the chip
   when flashing starts; a Pico's drive says which chip it has.
 - **nRF52 boards** are recognised by the name they announce on USB, which gives the one thing that
@@ -103,6 +106,38 @@ and saved through Android's own file picker.
 
 Mobile Mesh Flasher is an independent project under the MIT licence (`LICENSE`, `THIRD_PARTY.md`). It is not
 affiliated with the MeshCore or Meshtastic projects, or with any board maker. Its look follows meshcore.io.
+
+## Where to get firmware
+
+The app has no network access, so it does not download firmware. *Where to get firmware*, beside
+*Choose file*, lists where it is published, and each entry opens in the browser:
+
+| Source | What it is |
+| --- | --- |
+| [MeshCore's flasher](https://flasher.meshcore.io) | official firmware; pick board and role, then use its Download button |
+| [MeshCore releases](https://github.com/meshcore-dev/MeshCore/releases) | every release, as separate files |
+| [Meshtastic releases](https://github.com/meshtastic/firmware/releases) | official firmware; give the app the zip for your board's chip |
+| [EasySkyMesh](https://easyskymesh.com) | community low-power builds of MeshCore |
+| [ZephCore](https://github.com/liquidraver/ZephCore/releases) | community port of MeshCore to Zephyr; settings do not carry over |
+| [OTAFIX bootloaders](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX/releases) | nRF52 bootloader updates |
+
+The community entries were asked for by users. ZephCore's nRF52 files (`.uf2` and `.zip` for the RAK4631
+and Wio Tracker L1, release 1.19.1) were checked to be accepted by this app; they have not been flashed
+with it. Listing a project is not an endorsement of it.
+
+## Flashing from a phone without this app
+
+Both projects' web flashers can reach some boards from Chrome on Android, and for a plain flash that may
+be all you need. As read from each flasher's code on 2026-12-26, not tested:
+
+- **MeshCore's web flasher** uses WebUSB on Android with a serial polyfill for boards whose USB port is
+  the chip's own (USB CDC): nRF52 boards and ESP32 boards with native USB. The polyfill has no drivers
+  for USB-serial bridge chips (CP210x, CH34x/CH910x, FTDI), which boards such as the Heltec V3 use.
+- **Meshtastic's web flasher** relies on the browser's own Web Serial, which Chrome on Android gained
+  only recently and only on phones that expose wired serial ports.
+
+What this app adds: it works offline and with bridge-chip boards, erases an nRF52 board completely,
+updates bootloaders with checks, picks the files out of a Meshtastic zip, and sets up MeshCore nodes.
 
 ## Taking a new board to a deployed node
 

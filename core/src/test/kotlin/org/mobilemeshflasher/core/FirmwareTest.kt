@@ -93,4 +93,37 @@ class FirmwareTest {
             println("real file ok: ${f.name} -> ${image.chip?.label}, header at 0x%X, write at 0x%X".format(image.headerAt, image.autoOffset))
         }
     }
+
+    @Test fun `every firmware source has a name, a description and a secure address`() {
+        val sources = FirmwareSources.all
+        assertTrue(sources.size >= 5)
+        assertEquals(sources.size, sources.map { it.url }.toSet().size)
+        for (s in sources) {
+            assertTrue(s.name.isNotBlank() && s.about.endsWith("."), s.name)
+            assertTrue(Regex("https://[a-z0-9.-]+(/[A-Za-z0-9_./-]*)?").matches(s.url), s.url)
+        }
+        assertTrue(sources.take(3).all { "MeshCore" in it.name || "Meshtastic" in it.name }, "the projects themselves come first")
+    }
+
+    /**
+     * Optional: set MOBILEMESHFLASHER_COMMUNITY_FIRMWARE to a folder of nRF52 files from the community
+     * projects listed in [FirmwareSources] (named rak4631-… or wio_tracker_l1-…). Each must be accepted
+     * for the board it names, as that board is recognised on USB.
+     */
+    @Test fun `community firmware files are in a form this app takes`() {
+        val dir = System.getenv("MOBILEMESHFLASHER_COMMUNITY_FIRMWARE")?.let { java.io.File(it) } ?: return
+        val usbNames = mapOf("rak4631" to "WisCore RAK4631 Board", "wio_tracker_l1" to "Seeed Wio Tracker L1")
+        var checked = 0
+        for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
+            val usb = usbNames.entries.firstOrNull { f.name.startsWith(it.key + "-") }?.value ?: continue
+            val board = Boards.detectNrf52(usb)!!
+            val firmware = Firmware(f.name, f.readBytes())
+            assertTrue(firmware.kind == Firmware.Kind.NRF_UF2 || firmware.kind == Firmware.Kind.NRF_PACKAGE, "${f.name}: ${firmware.kind}")
+            assertNull(firmware.problemFor(board), f.name)
+            assertTrue(firmware.dfuImage(board).firmware.size > 100_000, f.name)
+            checked++
+        }
+        assertTrue(checked > 0, "no files checked in $dir")
+        println("community firmware accepted: $checked files")
+    }
 }
