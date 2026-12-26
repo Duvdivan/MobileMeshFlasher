@@ -81,4 +81,71 @@ class BoardGuideTest {
             assertTrue(rom.flash.contentEquals(before), "flash must be untouched")
         }
     }
+
+    private fun board(label: String) = Boards.all.first { it.label == label }
+    private fun fits(boards: List<Board>, seen: BoardGuide.Seen) = boards.filter { BoardGuide.objections(it, seen).isEmpty() }.map { it.label }
+
+    @Test fun `what is on the board tells the Heltec 8 MB boards apart`() {
+        val heltec = BoardGuide.espCandidates(EspChip.ESP32_S3, 8, 0x10C4EA60L).map { it.board }.filter { it.maker.startsWith("Heltec") }
+        assertTrue(heltec.size >= 8, heltec.toString())
+        val mono = fits(heltec, BoardGuide.Seen(screen = Screen.MONO))
+        val colour = fits(heltec, BoardGuide.Seen(screen = Screen.COLOUR))
+        val paper = fits(heltec, BoardGuide.Seen(screen = Screen.EPAPER))
+        assertTrue("Heltec v3" in mono && "Heltec Wireless Paper" !in mono && "Heltec Vision Master T190" !in mono, mono.toString())
+        assertTrue("Heltec Wireless Paper" in paper && "Heltec v3" !in paper, paper.toString())
+        assertTrue("Heltec Vision Master T190" in colour && "Heltec Wireless Tracker v2" in colour && "Heltec v3" !in colour, colour.toString())
+        // a built-in GPS takes the boards whose firmware has none out of the colour-screen group
+        val tracker = fits(heltec, BoardGuide.Seen(screen = Screen.COLOUR, gpsBuiltIn = true))
+        assertTrue("Heltec Wireless Tracker v2" in tracker && "Heltec Vision Master T190" !in tracker, tracker.toString())
+        println("Heltec, ESP32-S3, 8 MB: ${heltec.size} boards; small black-and-white screen -> $mono; colour -> $colour; e-paper -> $paper; colour + GPS -> $tracker")
+        assertTrue("e-paper" in BoardGuide.objections(board("Heltec Wireless Paper"), BoardGuide.Seen(screen = Screen.MONO)).single())
+    }
+
+    @Test fun `an unanswered question, or a board the source says nothing about, counts against nothing`() {
+        val every = Boards.all.filter { it.source.isNotEmpty() }
+        assertTrue(every.all { BoardGuide.objections(it, BoardGuide.Seen()).isEmpty() })
+        assertTrue(BoardGuide.Seen().isEmpty && !BoardGuide.Seen(gpsBuiltIn = true).isEmpty)
+        val silent = every.filter { it.screens.isEmpty() && it.radios.isEmpty() && it.gps == null }
+        assertTrue(silent.isNotEmpty())
+        for (b in silent) for (screen in Screen.entries) {
+            assertEquals(emptyList(), BoardGuide.objections(b, BoardGuide.Seen(screen, gpsBuiltIn = true, radio = "SX1280")), b.label)
+        }
+        // a GPS the firmware allows for does not rule a board in or out: only "has none" does
+        assertTrue(every.filter { it.gps != false }.all { BoardGuide.objections(it, BoardGuide.Seen(gpsBuiltIn = true)).isEmpty() })
+        // a screen the firmware only looks for may be missing, so "no screen" fits it too
+        val stickLite = board("Heltec Wireless Stick Lite V3")
+        assertEquals(emptyList(), BoardGuide.objections(stickLite, BoardGuide.Seen(screen = Screen.NONE)))
+        assertEquals(emptyList(), BoardGuide.objections(stickLite, BoardGuide.Seen(screen = Screen.MONO)))
+        assertTrue(BoardGuide.objections(board("Heltec v3"), BoardGuide.Seen(screen = Screen.NONE)).single().contains("sold without"))
+    }
+
+    @Test fun `a radio chip's name separates boards that look alike`() {
+        val a = board("LilyGo T3 S3 (SX126x)")
+        val b = board("LilyGo T3 S3 (SX127x)")
+        assertEquals(emptyList(), BoardGuide.objections(a, BoardGuide.Seen(radio = "SX1262")))
+        assertTrue(BoardGuide.objections(b, BoardGuide.Seen(radio = "SX1262")).single().contains("SX1276"))
+        assertEquals(emptyList(), BoardGuide.objections(b, BoardGuide.Seen(radio = "SX1276")))
+        // firmware that tries several chips fits any of them
+        assertEquals(emptyList(), BoardGuide.objections(board("LILYGO T-LoRa T3-S3"), BoardGuide.Seen(radio = "SX1276")))
+        assertTrue("SX1262" in BoardGuide.radioChoices(listOf(a, b)) && "SX1276" in BoardGuide.radioChoices(listOf(a, b)))
+        assertEquals(emptyList(), BoardGuide.radioChoices(listOf(a, a)), "nothing to ask when every board has the same radio")
+        assertEquals(emptyList(), BoardGuide.screenChoices(listOf(a, b)), "nor when every board has the same screen")
+        assertTrue(BoardGuide.features(a).contains("SX1262") && BoardGuide.features(a).startsWith("A small black-and-white screen"), BoardGuide.features(a))
+    }
+
+    @Test fun `how far the questions get, for every group a chip read leaves`() {
+        // Not a pass/fail matter: prints, for each chip, flash size and maker, how many boards remain after
+        // the screen question, so the write-up can say what the guide achieves.
+        val esp = Boards.all.filter { it.family == ChipFamily.ESP32 && it.chip != null && it.source.isNotEmpty() }
+        var groups = 0; var settled = 0
+        for ((key, list) in esp.groupBy { Triple(it.chip, it.flashMb, it.maker.split(' ').first()) }.toSortedMap(compareBy { it.toString() })) {
+            if (list.size < 2) continue
+            val after = Screen.entries.associateWith { fits(list, BoardGuide.Seen(screen = it)).size }.filterValues { it in 1 until list.size || it == list.size }
+            groups++
+            if (after.values.all { it <= 2 }) settled++
+            println("  ${key.first} ${key.second} MB ${key.third.ifEmpty { "(no maker)" }}: ${list.size} boards -> " + after.entries.joinToString { "${it.key.name.lowercase()} ${it.value}" })
+        }
+        println("groups of two or more: $groups; down to one or two boards whatever the screen answer: $settled")
+        assertTrue(groups > 5)
+    }
 }

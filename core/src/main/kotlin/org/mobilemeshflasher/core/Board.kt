@@ -47,9 +47,37 @@ class Board(
     val usbIds: List<Long> = emptyList(),
     /** File names of Meshtastic's own illustrations of this board, on its flasher site. */
     val pictures: List<String> = emptyList(),
+    /**
+     * The kinds of screen the board's firmware drives; several where the two projects or their builds
+     * differ, [Screen.MONO] with [Screen.NONE] where the firmware looks for a small screen that may not
+     * be fitted, and empty where the source does not say.
+     */
+    val screens: List<Screen> = emptyList(),
+    /** The radio chips the board's firmware is built for; several where it tries each. Empty if not stated. */
+    val radios: List<String> = emptyList(),
+    /**
+     * False if the board's firmware has no GPS at all, true if it expects one could be there (built in
+     * or on a socket: the source does not tell those apart), null if nothing is stated.
+     */
+    val gps: Boolean? = null,
 ) {
     override fun toString(): String = label
 }
+
+/** A kind of screen a board can carry, as far as the firmware written for it shows. */
+enum class Screen(val words: String) {
+    NONE("no screen"),
+    MONO("a small black-and-white screen"),
+    COLOUR("a colour screen"),
+    EPAPER("an e-paper screen"),
+}
+
+/**
+ * One firmware target in Meshtastic's device list: [hwModel] is the hardware model number firmware built
+ * for it reports, [slug] that number's name, and [boardId] the entry in this app's list (null for devices
+ * that are not flashed, such as Linux ones).
+ */
+class MeshtasticTarget(val target: String, val hwModel: Int, val slug: String, val name: String, val boardId: String?)
 
 /** Whether an nRF52 board on USB is sitting in its bootloader or running firmware. */
 enum class BootState { BOOTLOADER, FIRMWARE, UNKNOWN }

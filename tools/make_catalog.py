@@ -9,6 +9,7 @@ Nothing here comes from memory of what a board is. Each fact is read from a publ
   Meshtastic's web flasher        public/data/hardware-list.json: its device names, chip architecture and,
                                   for nRF52 boards, the SoftDevice version
   Meshtastic firmware repository  boards/*.json: the name each nRF52 board's firmware announces on USB
+  both firmware repositories      what each board's firmware drives: screen, radio chip, GPS (board_features.py)
 
 The two projects list much of the same hardware under slightly different names. Entries are merged into one
 when the app would treat them identically (same chip family and layout) and their names are the same once
@@ -19,6 +20,7 @@ Usage:
   python tools/make_catalog.py <config.json> <MeshCore checkout> <OTAFIX bootloader checkout> <hardware-list.json> <Meshtastic firmware checkout>
 """
 import json, os, re, sys, glob, collections
+import board_features as bf
 
 config_path, meshcore, otafix, meshtastic_list, meshtastic_fw = sys.argv[1:6]
 cfg = json.load(open(config_path, encoding="utf-8"))
@@ -45,6 +47,27 @@ def resolve(name, key, depth=0):
     return None
 
 envs = {k[4:]: k for k in sections if k.startswith("env:")}
+mc_sections = bf.parse_inis([os.path.join(meshcore, "platformio.ini")] + sorted(glob.glob(os.path.join(meshcore, "variants", "*", "platformio.ini"))))
+
+def device_envs(device):
+    """Every build environment a device's firmware files are built from.
+
+    A file is named <environment>-<version>-<commit>.bin and the flasher gives a pattern for it, so an
+    environment belongs to the device when the pattern's opening (up to its first wildcard) matches the
+    environment's name. That keeps "heltec_v4_tft_repeater" out of the plain Heltec v4's list.
+    """
+    found = []
+    for fw in device["firmware"]:
+        for key, src in fw.items():
+            if not key.startswith("github") or not isinstance(src, dict): continue
+            for pattern in src.get("files", {}).values():
+                try:
+                    head = re.compile(pattern.split(".*")[0])
+                except re.error:
+                    continue
+                for env in envs:
+                    if head.match(env) and env not in found: found.append(env)
+    return found
 
 def build_env(device):
     """The build environment most of a device's firmware files are named after, or None."""
@@ -129,6 +152,8 @@ for d in cfg["device"]:
     # one name in the flasher's list repeats its first word ("Heltec Heltec Wireless Paper")
     label = re.sub(r"^(\S+) \1 ", r"\1 ", d["name"])
     row = {"id": slug, "label": label, "maker": maker, "source": "MeshCore", "family": {"esp32": "ESP32", "nrf52": "NRF52840"}.get(d["type"], "RP2")}
+    *row["features"], strange = bf.meshcore_features(mc_sections, ["env:" + e for e in device_envs(d)])
+    if strange: notes.append(f"{d['name']}: screen driver(s) not classified: {', '.join(strange)}")
     if d["type"] == "nrf52":
         bj = board_json(d) or {}
         build = bj.get("build", {})
@@ -192,12 +217,15 @@ def mt_board_json(target, depth=0):
     ext = e.get("extends", "")
     return mt_board_json(ext[4:], depth + 1) if ext.startswith("env:") else {}
 
-mt_rows, skipped = [], []
+mt_sections = bf.parse_inis(glob.glob(os.path.join(meshtastic_fw, "variants", "**", "*.ini"), recursive=True) + [os.path.join(meshtastic_fw, "platformio.ini")])
+mt_rows, skipped, unread = [], [], []
 for d in json.load(open(meshtastic_list, encoding="utf-8")):
     arch = d["architecture"]
     row = {"id": "meshtastic-" + re.sub(r"[^a-z0-9]+", "-", d["platformioTarget"].lower()).strip("-"), "label": d["displayName"],
            "maker": (d.get("tags") or [""])[0], "source": "Meshtastic"}
     row["pictures"] = [i for i in (d.get("images") or []) if isinstance(i, str)]
+    row["targets"] = [d["platformioTarget"]]
+    row["features"] = list(bf.meshtastic_features(mt_sections, meshtastic_fw, d["platformioTarget"]) or ([], [], None))
     if arch.startswith("esp32"):
         row["family"] = "ESP32"
         row["chip"] = CHIPS.get(arch.replace("-", ""), "")
@@ -216,6 +244,7 @@ for d in json.load(open(meshtastic_list, encoding="utf-8")):
     else:
         skipped.append(f"{d['displayName']} ({arch})")      # Linux-based devices: there is no firmware to flash onto them
         continue
+    if not row["features"][0]: unread.append(d["displayName"])
     mt_rows.append(row)
 ids = [r["id"] for r in rows + mt_rows]
 # A few boards appear twice in Meshtastic's list (hardware revisions sharing one firmware target and name).
@@ -261,6 +290,9 @@ for r in rows + mt_rows:
         notes.append(f"{first['label']}: flash size {first['flashMb']} MB in one list, {r['flashMb']} MB in the other; keeping the larger")
         first["flashMb"] = max(first["flashMb"], r["flashMb"])
     elif r.get("flashMb") and not first.get("flashMb"): first["flashMb"] = r["flashMb"]
+    first["features"] = list(bf.merge(first["features"], r["features"]))
+    for t in r.get("targets", []):
+        if t not in first.setdefault("targets", []): first["targets"].append(t)
     if r["label"] != first["label"] and r["label"] not in first["aliases"]: first["aliases"].append(r["label"])
     if r["source"] not in first["sources"]: first["sources"].append(r["source"])
     for n in r.get("usbNames", []):
@@ -287,6 +319,10 @@ for r in rows:
         if r.get("flashMb"): args.append(f"flashMb = {r['flashMb']}")
         if r.get("usbIds"): args.append("usbIds = listOf(" + ", ".join(f"0x{u:08X}" for u in r["usbIds"]) + ")")
     if r.get("pictures"): args.append("pictures = listOf(" + ", ".join(kt(x) for x in r["pictures"]) + ")")
+    screens, radios, gps = r["features"]
+    if screens: args.append("screens = listOf(" + ", ".join("Screen." + x for x in sorted(screens)) + ")")
+    if radios: args.append("radios = listOf(" + ", ".join(kt(x) for x in radios) + ")")
+    if gps is not None: args.append(f"gps = {'true' if gps else 'false'}")
     if r.get("uf2Families"): args.append("uf2Families = listOf(" + ", ".join(f"0x{f:08X}" for f in r["uf2Families"]) + ")")
     lines.append("    Board(" + ", ".join(args) + "),")
 lines += [")", "",
@@ -294,6 +330,14 @@ lines += [")", "",
           "internal val meshtasticTargetNames: Map<String, String> = mapOf("]
 for d in sorted(json.load(open(meshtastic_list, encoding="utf-8")), key=lambda d: d["platformioTarget"].lower()):
     line = f"    {kt(d['platformioTarget'])} to {kt(d['displayName'])},"
+    if line not in lines: lines.append(line)
+lines += [")", "",
+          "/** Meshtastic's firmware targets: the hardware model number its firmware reports, and the board in this list. */",
+          "internal val generatedMeshtasticTargets: List<MeshtasticTarget> = listOf("]
+board_of = {t: r["id"] for r in rows for t in r.get("targets", [])}
+for d in sorted(json.load(open(meshtastic_list, encoding="utf-8")), key=lambda d: (d["hwModel"], d["platformioTarget"].lower())):
+    owner = board_of.get(d["platformioTarget"])
+    line = f"    MeshtasticTarget({kt(d['platformioTarget'])}, {d['hwModel']}, {kt(d['hwModelSlug'])}, {kt(d['displayName'])}, {kt(owner) if owner else 'null'}),"
     if line not in lines: lines.append(line)
 lines += [")", ""]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "main", "kotlin", "org", "mobilemeshflasher", "core", "BoardCatalog.kt")
@@ -303,6 +347,10 @@ esp = [r for r in rows if r["family"] == "ESP32"]
 print(f"ESP32 entries: {len(esp)}; chip known for {sum(1 for r in esp if r.get('chip'))}, flash size for {sum(1 for r in esp if r.get('flashMb'))}, USB ids for {sum(1 for r in esp if r.get('usbIds'))}, a picture for {sum(1 for r in rows if r.get('pictures'))} boards of any kind")
 fam = collections.Counter(r["family"] for r in rows)
 print(f"listed by the two projects: {dict(listed)}")
+print(f"what the firmware drives: screen stated for {sum(1 for r in rows if r['features'][0])} entries, radio for {sum(1 for r in rows if r['features'][1])}, GPS for {sum(1 for r in rows if r['features'][2] is not None)} (of them 'none': {sum(1 for r in rows if r['features'][2] is False)})")
+print("Meshtastic devices whose source was not found:", unread)
+if os.environ.get("CATALOG_FEATURES"):
+    for r in rows: print(f"  F {r['family'][:5]:5s} {r['label'][:40]:40s} {'/'.join(sorted(r['features'][0])) or '-':18s} {','.join(r['features'][1]) or '-':30s} gps={r['features'][2]}  [{', '.join(r['sources'])}]")
 print(f"{len(rows)} entries after merging: {dict(fam)}")
 print("Meshtastic devices left out (nothing to flash):", skipped)
 print("Meshtastic nRF52 firmware starts:", dict(collections.Counter(hex(r["appStart"]) for r in mt_rows if r["family"] == "NRF52840")))

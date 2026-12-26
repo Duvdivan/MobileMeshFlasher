@@ -80,20 +80,44 @@ the rest of the way. It never writes to the board.
 1. *Ask the board.* For an ESP32 board it reads the chip and the flash size from the chip's ROM
    bootloader and restarts the board. A board built on a different chip is ruled out, and so is one
    whose firmware is laid out for more flash than the board has. For an nRF52 board it lists the boards
-   that announce the same USB name. Firmware with a MeshCore command line can also be asked what it was
-   built for.
-2. *Who made it?* The maker's name is nearly always printed on the board, so the list can be cut to one
+   that announce the same USB name.
+2. *Ask the firmware,* if the board has some. Meshtastic firmware names the exact build it is (one per
+   board model) and its hardware model number; the app makes the same request every Meshtastic app makes
+   on connecting, and sends nothing that changes a setting. MeshCore repeater, room server and sensor
+   firmware answers the `board` command. MeshCore companion firmware has nothing to ask on USB.
+3. *Who made it?* The maker's name is nearly always printed on the board, so the list can be cut to one
    maker.
-3. *Compare.* Each remaining board links to pictures: Meshtastic's own drawing of it where there is
+4. *What can you see on it?* Its screen (none, small black-and-white, colour, e-paper), whether a GPS
+   is built in, and the radio chip's name if it is printed somewhere. Each answer is set against what
+   the firmware for each board is built to drive, read from the two projects' source by
+   `tools/board_features.py`. A question is only asked when its answer could tell the remaining boards
+   apart, and boards that do not fit are moved to a second list with the reason, not hidden.
+5. *Compare.* Each remaining board links to pictures: Meshtastic's own drawing of it where there is
    one (opened from Meshtastic's site; the drawings are not copied into this app), and a web picture
    search. A short checklist says what to look for.
 
 This shortens the list; it does not confirm a board. A Heltec V3 (ESP32-S3, 8 MB, CP2102) comes down
-from 96 ESP32 boards to 37 that fit, 9 of them Heltec's. The published data has gaps: ten ESP32 boards
-have no chip stated and are listed as not placed, the two projects disagree about four boards' flash
-size, and USB ids are sometimes copied between board definitions, so softer facts only change the order
-and never rule a board out. There are no annotated photographs: none are published under a licence this
-app could include, and drawing boards from memory would invite exactly the mistake the guide is for.
+from 96 ESP32 boards to 37 that fit, 9 of them Heltec's, and 2 once "small black-and-white screen" is
+answered: the V3 and the Wireless Stick Lite V3, whose firmware looks for a screen that board does not
+carry. A board running Meshtastic names itself outright.
+
+What the source can and cannot say:
+
+- **Screen** is stated for 146 of the 156 boards. Meshtastic firmware that names no screen looks for a
+  small one at start-up, so such a board fits both "small black-and-white" and "no screen".
+- **Radio chip** is stated for 148. Firmware for some boards tries several chips, and such a board
+  fits any of them, so this question cannot separate the two radio versions of a board that share one
+  Meshtastic build; MeshCore lists those separately.
+- **GPS** is stated loosely: the source names a GPS for boards with a socket for one as well as for
+  boards with one built in. So only "yes, built in" is used, and only against the 32 boards whose
+  firmware has no GPS at all. "No GPS" rules nothing out.
+- Ten ESP32 boards have no chip stated and are listed as not placed, the two projects disagree about
+  four boards' flash size, and USB ids are sometimes copied between board definitions, so softer facts
+  only change the order and never rule a board out.
+- Revisions the lists do not separate (a Heltec V4 and a V4.3) cannot be told apart at all.
+
+There are no annotated photographs: none are published under a licence this app could include, and
+drawing boards from memory would invite exactly the mistake the guide is for.
 
 **Boards that say the same thing.** RAK3401 boards (the 1 W core) have been found shipped carrying the
 RAK4631's bootloader, and Meshtastic's RAK3401 firmware announces the RAK4631's name too, so a RAK3401
@@ -235,7 +259,11 @@ bootloader carries). The generator stops if the firmware repository and the flas
 board's SoftDevice version. Meshtastic's boards come from its web flasher's `hardware-list.json` (name,
 chip type and, for nRF52 boards, the SoftDevice version, which fixes where firmware starts). The USB
 names come from both firmware repositories' `boards/*.json` (what running firmware announces) and from
-the bootloader's `board.h` (what the bootloader announces).
+the bootloader's `board.h` (what the bootloader announces). What each board carries (screen, radio chip,
+GPS) is what its firmware is built to drive: for Meshtastic the board's `variant.h`, read with the
+board's own build flags so that boards sharing a header come out right; for MeshCore the `DISPLAY_CLASS`,
+`RADIO_CLASS` and GPS pins of every build the flasher offers for the board. The hardware model number
+each Meshtastic build reports comes from the same hardware list.
 
 Two entries are merged when the app would treat them identically (same chip family and layout) and
 their names are equal once case, punctuation and a few filler words are set aside, or once one of them
@@ -356,7 +384,9 @@ core/   the flashing engines, file readers and the MeshCore command-line client;
 app/    the three screens (flash, node settings, console), USB discovery and permission, the USB serial adapter,
         and copying to a bootloader drive
 tools/  make_goldens.py: regenerates the reference files the core tests compare against
+        make_meshtastic_goldens.py: the same for the Meshtastic request, built by Meshtastic's own library
         make_catalog.py: regenerates the board catalogue from the two projects' published lists
+        board_features.py: reads each board's screen, radio chip and GPS from the two firmware sources
         make_eraser.py + eraser/erase.S: builds the nRF52 erase program and checks it in a CPU emulator
 ```
 
@@ -404,8 +434,14 @@ tools/  make_goldens.py: regenerates the reference files the core tests compare 
   (`am start -n org.mobilemeshflasher.app/.ConfigActivity --ez simulate true`), which is how those screens
   were exercised in an emulator.
 
+- The Meshtastic request is checked against Meshtastic's own Python library: the two frames the app
+  sends are byte-for-byte the library's, and the answers the tests read were built with the library's
+  copy of the protocol, including start-up log text holding the frame marker bytes, an answer arriving
+  one byte at a time, one cut short, and old firmware that sends no build name. The hardware list's
+  model numbers are checked against the protocol's own numbering.
+
 The reference files in `core/src/test/resources/golden` come from those tools themselves; see
-`tools/make_goldens.py`.
+`tools/make_goldens.py` and `tools/make_meshtastic_goldens.py`.
 
 ## Build
 
@@ -459,6 +495,11 @@ checked against every ESP32 and ESP32-S3 board's own manifest in release 2.7.26 
 real release zip was opened and a board picked from it in an emulator. One Meshtastic install has been
 written to a real board (the Heltec V4.3 above); nRF52 and Pico boards have not had Meshtastic
 firmware from this app.
+
+The identification guide's two requests to a board have not run on one either: reading an ESP32's chip
+and flash size (it uses the connection code that flashed the Heltec boards above, without the writing),
+and asking Meshtastic firmware what it is (new in 1.2.0). The Meshtastic request is checked against
+Meshtastic's own library and its firmware source, not yet against a running node.
 
 A bootloader update that goes wrong can need a debug probe (SWD) to recover. If a flash or the erase
 step stops part-way, both chip families stay recoverable: the ESP32's ROM bootloader cannot be

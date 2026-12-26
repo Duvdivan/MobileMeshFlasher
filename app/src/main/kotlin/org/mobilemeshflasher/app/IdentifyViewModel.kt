@@ -16,6 +16,9 @@ import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.esp.EspChip
 import org.mobilemeshflasher.core.esp.EspRomLoader
 import org.mobilemeshflasher.core.meshcore.MeshCli
+import org.mobilemeshflasher.core.meshtastic.MeshtasticHardware
+import org.mobilemeshflasher.core.meshtastic.MeshtasticInfo
+import org.mobilemeshflasher.core.meshtastic.MeshtasticSerial
 
 data class IdentifyState(
     val busy: Boolean = false,
@@ -31,6 +34,8 @@ data class IdentifyState(
     val usbName: String? = null,
     /** What the firmware on the board says it is, if it was asked and answered. */
     val firmwareSays: String? = null,
+    /** The boards Meshtastic firmware on the board named, if it did; MeshCore's answer is a name in words only. */
+    val firmwareBoards: List<Board> = emptyList(),
 )
 
 /** Finds out what can be found out about the board on the cable, without writing to it. */
@@ -89,17 +94,34 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(status = "Read. The board has restarted into its firmware.") }
     }
 
-    /** Asks firmware with a MeshCore command line what board it was built for. */
+    /**
+     * Asks the firmware on the board what it was built for: first a MeshCore command line, and if there is
+     * none, Meshtastic. Neither request changes anything on the node. Meshtastic is only tried when no
+     * command line answered, because its request would be left sitting in a command line's input.
+     */
     fun askFirmware() = run("Asking the firmware…") {
         val (link, _) = usb.openForText()
+        var meshtastic: MeshtasticInfo? = null
         val answer = link.use {
             val cli = MeshCli(it)
-            if (!cli.isPresent()) null
-            else listOfNotNull((cli.send("board") as? MeshCli.Reply.Text)?.text, (cli.send("ver") as? MeshCli.Reply.Text)?.text)
+            if (cli.isPresent()) listOfNotNull((cli.send("board") as? MeshCli.Reply.Text)?.text, (cli.send("ver") as? MeshCli.Reply.Text)?.text)
+            else { meshtastic = MeshtasticSerial(it).ask(); null }
         }
-        _state.update {
-            if (answer.isNullOrEmpty()) it.copy(firmwareSays = null, status = "No MeshCore command line answered. Companion firmware and Meshtastic have none on USB; the Meshtastic app shows a node's model instead.")
-            else it.copy(firmwareSays = "The firmware says it was built for “${answer.first()}”" + (answer.getOrNull(1)?.let { v -> " ($v)" } ?: "") + ". That is what was installed on the board, which is right unless someone flashed the wrong firmware before.", status = "The firmware answered.")
+        val told = meshtastic
+        when {
+            told != null -> showMeshtastic(told)
+            answer.isNullOrEmpty() -> _state.update {
+                it.copy(firmwareSays = null, firmwareBoards = emptyList(), status = "The firmware did not answer. MeshCore companion firmware has nothing to ask on USB, and a board that has just restarted needs a few seconds: try once more.")
+            }
+            else -> _state.update {
+                it.copy(firmwareSays = "The firmware says it was built for “${answer.first()}”" + (answer.getOrNull(1)?.let { v -> " ($v)" } ?: "") + ". That is what was installed on the board, which is right unless someone flashed the wrong firmware before.",
+                    firmwareBoards = emptyList(), status = "The firmware answered.")
+            }
         }
+    }
+
+    /** Shows what Meshtastic firmware reported; also how a debug build pretends a node answered. */
+    fun showMeshtastic(told: MeshtasticInfo) {
+        _state.update { it.copy(firmwareSays = MeshtasticHardware.describe(told), firmwareBoards = MeshtasticHardware.find(told).boards, status = "The firmware answered.") }
     }
 }

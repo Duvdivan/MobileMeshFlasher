@@ -9,8 +9,9 @@ import java.net.URLEncoder
  * An nRF52 board announces a name, which narrows it to the boards that share that name. An ESP32 board
  * announces only its USB chip, so the guide reads what can be read without writing anything (the chip,
  * the flash size) and lists the boards in the two projects' published data that fit. That narrows the
- * field; it does not finish the job. The last step is the person looking at the board, so each candidate
- * links to pictures, and the guide says what to look for.
+ * field; it does not finish the job. The last step is the person looking at the board, so the guide asks
+ * what they can see (the screen, a GPS, a radio chip's name), sets the answers against what each board's
+ * firmware is built to drive, and links each candidate to pictures.
  *
  * The data behind this is what the projects publish, and it has gaps and a few contradictions: ten ESP32
  * boards have no chip stated, flash sizes differ between the two lists for four boards, and USB ids are
@@ -72,12 +73,65 @@ object BoardGuide {
     fun pictureSearchUrl(board: Board): String =
         "https://duckduckgo.com/?iax=images&ia=images&q=" + URLEncoder.encode(board.label + " LoRa board", "UTF-8")
 
+    /**
+     * What the person can see on the board. Every part is optional: a null [screen] or [radio] and a false
+     * [gpsBuiltIn] mean "not answered", and an unanswered question counts against no board.
+     */
+    data class Seen(val screen: Screen? = null, val gpsBuiltIn: Boolean = false, val radio: String? = null) {
+        val isEmpty: Boolean get() = screen == null && !gpsBuiltIn && radio == null
+    }
+
+    /**
+     * Why [board] does not fit what was [seen], in words; empty if it fits. A board whose firmware source
+     * says nothing about a feature is never counted against, and a "no" to GPS counts against nothing:
+     * the source names a GPS for boards that only have a socket for one.
+     */
+    fun objections(board: Board, seen: Seen): List<String> {
+        val out = mutableListOf<String>()
+        val screen = seen.screen
+        if (screen != null && board.screens.isNotEmpty() && screen !in board.screens) {
+            out += "its firmware drives " + board.screens.joinToString(" or ") { it.words } + ", and you see " + screen.words +
+                if (screen == Screen.NONE) " (a few boards are also sold without their screen)" else ""
+        }
+        if (seen.gpsBuiltIn && board.gps == false) out += "its firmware has no GPS, and yours has one built in"
+        val radio = seen.radio
+        if (radio != null && board.radios.isNotEmpty() && radio !in board.radios) {
+            out += "its firmware is built for the " + board.radios.joinToString(" or ") { radioLabel(it) } + ", not the " + radioLabel(radio)
+        }
+        return out
+    }
+
+    /** A radio chip under the names it is printed and sold as. */
+    fun radioLabel(radio: String): String = if (radio == "SX1276") "SX1276 (also RFM95, SX1278)" else radio
+
+    /** What the firmware source says [board] carries, as one line; "" if it says nothing. */
+    fun features(board: Board): String = listOfNotNull(
+        board.screens.takeIf { it.isNotEmpty() }?.joinToString(" or ") { it.words }?.replaceFirstChar { it.uppercase() },
+        board.radios.takeIf { it.isNotEmpty() }?.let { "radio " + it.joinToString(" / ") },
+        when (board.gps) { true -> "GPS built in, or one can be added"; false -> "no GPS"; null -> null },
+    ).joinToString(" · ")
+
+    /** The screen kinds worth offering for [boards]: none unless the answer could tell some of them apart. */
+    fun screenChoices(boards: List<Board>): List<Screen> {
+        val stated = boards.filter { it.screens.isNotEmpty() }
+        return Screen.entries.filter { kind -> stated.any { kind in it.screens } }.takeIf { kinds -> kinds.any { k -> stated.any { k !in it.screens } } }.orEmpty()
+    }
+
+    /** The radio chips worth offering for [boards], likewise. */
+    fun radioChoices(boards: List<Board>): List<String> {
+        val stated = boards.filter { it.radios.isNotEmpty() }
+        return stated.flatMap { it.radios }.distinct().sorted().takeIf { all -> all.any { r -> stated.any { r !in it.radios } } }.orEmpty()
+    }
+
+    /** Whether asking about a built-in GPS could rule any of [boards] out while leaving others. */
+    fun gpsWorthAsking(boards: List<Board>): Boolean = boards.any { it.gps == false } && boards.any { it.gps != false }
+
     /** What to look at, once the list is short. */
     val checklist: List<String> = listOf(
         "Look for a name printed on the board itself: often on the back, beside the antenna connector, or on the metal shield over the radio. Compare it with the names in the list, including the revision (V3 and V4 are different boards).",
         "Compare the board with the pictures: the screen (none, a small black-and-white one, colour, e-paper), the number and place of the buttons, and the connectors.",
         "Check what you ordered. The seller's listing or the box usually names the exact model and revision.",
-        "If the board came with firmware, the firmware may know. A MeshCore repeater or room server reports its board in Node settings; a Meshtastic node shows its model in the Meshtastic app.",
+        "If the board came with firmware, the firmware may know: use “Ask the firmware” above. It works for Meshtastic and for MeshCore repeater, room server and sensor firmware, and changes nothing on the node.",
         "If you are still between two boards, do not settle it with a bootloader update. Firmware for the wrong board of the same chip usually just does not work and can be replaced; a bootloader for the wrong board can need a debug probe to undo.",
     )
 }
