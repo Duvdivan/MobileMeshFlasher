@@ -41,6 +41,10 @@
                 android:text="Console" />
         </LinearLayout>
 
+        <TextView android:id="@+id/riskBanner" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:padding="12dp" android:background="@drawable/risk_banner"
+            android:textAppearance="@style/Type.Body.Small" android:textColor="#FDE68A"
+            android:text="Use at your own risk. Flashing the wrong firmware, or interrupting a bootloader update, can leave a board unusable. Check that the file is for your exact board before you flash. Tap to read more." />
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -50,8 +54,13 @@
                 <TextView android:id="@+id/deviceText" android:textAppearance="@style/Type.Muted"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="No board found on USB" />
-                <Button android:id="@+id/refreshButton" style="@style/Button.Quiet"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Look again" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <Button android:id="@+id/refreshButton" style="@style/Button.Quiet"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Look again" />
+                    <Button android:id="@+id/identifyButton" style="@style/Button.Quiet"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAllCaps="false"
+                        android:text="Help me identify my board" />
+                </LinearLayout>
                 <Button android:id="@+id/boardButton" style="@style/Button.Outline"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" android:layout_marginBottom="4dp"

@@ -205,6 +205,22 @@ class EspRomLoader(
         return id
     }
 
+    /** What a board is, as far as the board itself can say. [flashBytes] is null if the flash chip's answer is not understood. */
+    class Identity(val chip: EspChip, val flashId: Long, val flashBytes: Long?)
+
+    /**
+     * Reads the chip and the size of its flash, then restarts the board into its firmware. Nothing is
+     * written to flash: this is for finding out what a board is, not for changing it.
+     */
+    fun identify(): Identity {
+        connect()
+        val found = detectChip()
+        command(EspProtocol.spiAttach(), what = "attach the flash chip")
+        val id = readFlashId()
+        reset()
+        return Identity(found, id, EspChip.flashSizeFromId(id))
+    }
+
     /**
      * Gets the chip ready to be written and returns the size of its flash in bytes.
      * [flashSizeOverride] is used only if the flash chip's own answer cannot be understood.

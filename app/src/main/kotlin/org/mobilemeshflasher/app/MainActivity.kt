@@ -116,6 +116,15 @@ class MainActivity : AppCompatActivity() {
         }
         b.repoLink.setOnClickListener(openRepo)
         b.sourcesButton.setOnClickListener { showFirmwareSources() }
+        b.identifyButton.setOnClickListener { startActivity(Intent(this, IdentifyActivity::class.java)) }
+        b.riskBanner.setOnClickListener { showRiskNotice(firstRuns = false) }
+        // The notice is put in front of new users the first three times the app is opened.
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        val shown = prefs.getInt(PREF_RISK_SHOWN, 0)
+        if (savedInstanceState == null && shown < RISK_NOTICE_RUNS) {
+            prefs.edit().putInt(PREF_RISK_SHOWN, shown + 1).apply()
+            showRiskNotice(firstRuns = true)
+        }
         b.cherryIcon.setOnClickListener(openRepo)
         b.copyLogButton.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -237,6 +246,14 @@ class MainActivity : AppCompatActivity() {
         if (chosen.family == fileFamily || manualFromQuestion) return
         vm.log("The board chosen by hand (${chosen.label}) does not take this kind of file, so the choice was cleared.")
         manualBoard = null
+    }
+
+    private fun showRiskNotice(firstRuns: Boolean) {
+        AlertDialog.Builder(this).setTitle("Use at your own risk")
+            .setMessage(RISK_TEXT + if (firstRuns) "\n\nThis notice is shown the first three times the app is opened. It stays one tap away, in the amber box on the main screen." else "")
+            .setPositiveButton("I understand", null)
+            .setCancelable(!firstRuns)
+            .show()
     }
 
     private fun openInBrowser(url: String) {
@@ -545,10 +562,11 @@ class MainActivity : AppCompatActivity() {
                 text.append("\n\nThis replaces the board's bootloader. Keep it powered and the cable still until the app says it is done. The board's firmware is normally kept.")
             }
             verdict.warning?.let { text.append("\n\nCHECK THIS: $it") }
+            text.append("\n\nThe app cannot know that this file is the one meant for your exact board. Use at your own risk.")
             AlertDialog.Builder(this@MainActivity)
-                .setTitle(if (firmware.kind == Firmware.Kind.NRF_BOOTLOADER) "Update bootloader" else "Copy firmware")
+                .setTitle(if (firmware.kind == Firmware.Kind.NRF_BOOTLOADER) "Are you sure you have the right bootloader?" else "Are you sure you have the right firmware?")
                 .setMessage(text)
-                .setPositiveButton("Copy") { _, _ -> vm.copyToDrive(board, tree) }
+                .setPositiveButton("Yes, copy it") { _, _ -> vm.copyToDrive(board, tree) }
                 .setNegativeButton("Cancel", null)
                 .show()
         }
@@ -587,9 +605,9 @@ class MainActivity : AppCompatActivity() {
         text.append("\n• Use a good cable, keep the board powered, and do not touch it until the app says it is done.")
         text.append("\n• The board's firmware is erased by this update. Afterwards an OTAFIX bootloader stays off USB, waiting for a Bluetooth update: the app will ask you to double-tap RESET, and then you flash firmware. Saved settings are normally kept.")
         AlertDialog.Builder(this)
-            .setTitle("Update bootloader")
+            .setTitle("Are you sure you have the right bootloader?")
             .setMessage(text)
-            .setPositiveButton("Update bootloader") { _, _ -> vm.flash(board, espOptions()) }
+            .setPositiveButton("Yes, update bootloader") { _, _ -> vm.flash(board, espOptions()) }
             .setNegativeButton("Cancel", null)
             .show()
     }
@@ -599,6 +617,10 @@ class MainActivity : AppCompatActivity() {
         val board = board ?: return
         val options = espOptions()
         val text = StringBuilder("Write ${firmware.name}\nto ${board.label}?")
+        val sure = if (board.family == ChipFamily.ESP32 && manualBoard == null)
+            "The app cannot tell which ESP32 board this is. It checks the chip, not the board, so firmware for another board with the same chip would be written too."
+        else "The app checks what it can, but it cannot know that this file is the one meant for your exact board."
+        text.append("\n\n$sure Use at your own risk.")
         if (firmware.kind == Firmware.Kind.NRF_BOOTLOADER) {
             confirmBootloader(firmware, board)
             return
@@ -616,14 +638,24 @@ class MainActivity : AppCompatActivity() {
         }
         fileNameWarning(firmware)?.let { text.append("\n\nCHECK THIS: $it") }
         AlertDialog.Builder(this)
-            .setTitle("Flash firmware")
+            .setTitle("Are you sure you have the right firmware?")
             .setMessage(text)
-            .setPositiveButton("Flash") { _, _ -> vm.flash(board, options) }
+            .setPositiveButton("Yes, flash it") { _, _ -> vm.flash(board, options) }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
     companion object {
         const val REPO_URL = "https://github.com/Duvdivan/MobileMeshFlasher"
+        private const val PREF_RISK_SHOWN = "risk_notice_shown"
+        private const val RISK_NOTICE_RUNS = 3
+        private const val RISK_TEXT =
+            "This app writes firmware and bootloaders to radio boards. That can go wrong, and when it does the app " +
+            "cannot always put it right.\n\n" +
+            "• Firmware made for a different board can leave yours not working, or driving its radio wrongly, until the right firmware is flashed.\n" +
+            "• A bootloader for the wrong board, or a cable pulled during a bootloader update, can leave a board that only a debug probe can recover.\n" +
+            "• The app checks what it can: the chip, the flash size, and the board where USB reveals it. It often cannot tell exactly which board you have, and it cannot know whether a file is right for it.\n" +
+            "• Erasing a board removes its settings, identity and contacts for good.\n\n" +
+            "You are responsible for choosing the right file for your exact board. The app is free, open-source software provided as it is, with no warranty of any kind; its authors are not liable for damaged boards or lost data."
     }
 }

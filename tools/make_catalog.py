@@ -46,6 +46,19 @@ def resolve(name, key, depth=0):
 
 envs = {k[4:]: k for k in sections if k.startswith("env:")}
 
+def build_env(device):
+    """The build environment most of a device's firmware files are named after, or None."""
+    names = collections.Counter()
+    for fw in device["firmware"]:
+        for key, src in fw.items():
+            if not key.startswith("github") or not isinstance(src, dict): continue
+            for pattern in src.get("files", {}).values():
+                literal = re.match(r"[A-Za-z0-9_\-]+", pattern)
+                if not literal: continue
+                for env in envs:
+                    if env == literal.group(0) or env.startswith(literal.group(0)): names[env] += 1
+    return names.most_common(1)[0][0] if names else None
+
 def board_json(device):
     names = collections.Counter()
     for fw in device["firmware"]:
@@ -88,6 +101,24 @@ RP2_FAMILIES = {
     "rp2040": [0xE48BFF56],
     "rp2350": [0xE48BFF59, 0xE48BFF5A, 0xE48BFF5B, 0xE48BFF57],     # secure Arm, RISC-V, non-secure Arm, absolute
 }
+CHIPS = {"esp32": "ESP32", "esp32s2": "ESP32_S2", "esp32s3": "ESP32_S3", "esp32c3": "ESP32_C3", "esp32c2": "ESP32_C2",
+         "esp32c6": "ESP32_C6", "esp32h2": "ESP32_H2"}
+
+def usb_ids(board_json):
+    """The USB ids a board definition lists, as vendor << 16 | product. Several are copied between boards."""
+    out = []
+    for pair in (board_json or {}).get("build", {}).get("hwids", []):
+        try:
+            v = (int(pair[0], 16) << 16) | int(pair[1], 16)
+        except (ValueError, IndexError, TypeError):
+            continue
+        if v not in out: out.append(v)
+    return out
+
+def megabytes(text):
+    m = re.match(r"\s*(\d+)\s*MB", str(text or ""), re.I)
+    return int(m.group(1)) if m else 0
+
 APP_START = {"6": 0x26000, "7": 0x27000}        # SoftDevice S140 major version -> where the application begins
 APP_END = 0xED000                               # the bootloader keeps everything from here up
 
@@ -95,7 +126,9 @@ rows, notes = [], []
 for d in cfg["device"]:
     slug = re.sub(r"[^a-z0-9]+", "-", d["name"].lower()).strip("-")
     maker = makers.get(d.get("maker"), d.get("maker") or "")
-    row = {"id": slug, "label": d["name"], "maker": maker, "source": "MeshCore", "family": {"esp32": "ESP32", "nrf52": "NRF52840"}.get(d["type"], "RP2")}
+    # one name in the flasher's list repeats its first word ("Heltec Heltec Wireless Paper")
+    label = re.sub(r"^(\S+) \1 ", r"\1 ", d["name"])
+    row = {"id": slug, "label": label, "maker": maker, "source": "MeshCore", "family": {"esp32": "ESP32", "nrf52": "NRF52840"}.get(d["type"], "RP2")}
     if d["type"] == "nrf52":
         bj = board_json(d) or {}
         build = bj.get("build", {})
@@ -115,6 +148,19 @@ for d in cfg["device"]:
         row["bootloaders"] = bootloader_identities(d)
         if not sd: notes.append(f"{d['name']}: SoftDevice version not published; a .uf2 must name its own start address")
         if d.get("bootloader") and not row["bootloaders"]: notes.append(f"{d['name']}: bootloader files offered but no matching OTAFIX board")
+    elif d["type"] == "esp32":
+        # What helps tell one ESP32 board from another: its chip, its flash size and its USB ids.
+        bj = board_json(d) or {}
+        env = build_env(d)
+        board_name = (resolve(envs[env], "board") if env else "") or ""
+        # MeshCore builds many boards on PlatformIO's stock definitions, which are not in its repository;
+        # there the chip is taken from the definition's name where the name states it (esp32-s3-devkitc-1).
+        named = re.search(r"esp32-?(s2|s3|c2|c3|c6|h2)", board_name.lower())
+        row["chip"] = CHIPS.get((bj.get("build", {}).get("mcu") or "").replace("-", ""), "") or (CHIPS["esp32" + named.group(1)] if named else "")
+        stated = (resolve(envs[env], "board_upload.flash_size") if env else None) or bj.get("upload", {}).get("flash_size")
+        from_table = re.search(r"(\d+)MB", (resolve(envs[env], "board_build.partitions") if env else "") or "")
+        row["flashMb"] = megabytes(stated) or (int(from_table.group(1)) if from_table else 0)
+        row["usbIds"] = usb_ids(bj)
     elif d["type"] != "esp32":
         # The flasher marks these "noflash": download only, because a Pico takes a .uf2 copied onto its drive.
         chip = re.search(r"rp2\d{3}", d["name"].lower())
@@ -151,8 +197,13 @@ for d in json.load(open(meshtastic_list, encoding="utf-8")):
     arch = d["architecture"]
     row = {"id": "meshtastic-" + re.sub(r"[^a-z0-9]+", "-", d["platformioTarget"].lower()).strip("-"), "label": d["displayName"],
            "maker": (d.get("tags") or [""])[0], "source": "Meshtastic"}
+    row["pictures"] = [i for i in (d.get("images") or []) if isinstance(i, str)]
     if arch.startswith("esp32"):
         row["family"] = "ESP32"
+        row["chip"] = CHIPS.get(arch.replace("-", ""), "")
+        # Meshtastic's flasher treats a board with no partition scheme stated as 4 MB.
+        row["flashMb"] = megabytes(d.get("partitionScheme")) or 4
+        row["usbIds"] = usb_ids(mt_board_json(d["platformioTarget"]))
     elif arch == "nrf52840":
         sd = (d.get("softDevice") or "").split(".")[0]
         row.update(family="NRF52840", appStart=APP_START.get(sd, 0), bootloaders=[])
@@ -195,10 +246,21 @@ for r in rows + mt_rows:
     name = canon(r["label"])
     bare = canon(r["label"], without=re.findall(r"[a-z0-9]+", r["maker"].lower()))
     first = by_name.get((layout(r), name)) or by_bare.get((layout(r), name)) or (by_name.get((layout(r), bare)) if bare else None)
+    # boards known to carry different chips are never the same board, whatever they are called
+    if first is not None and first.get("chip") and r.get("chip") and first["chip"] != r["chip"]: first = None
     if first is None:
-        by_name[(layout(r), name)] = r
-        if bare and bare != name: by_bare[(layout(r), bare)] = r
-        r["aliases"] = []; r["sources"] = [r["source"]]; merged.append(r); continue
+        by_name.setdefault((layout(r), name), r)
+        if bare and bare != name: by_bare.setdefault((layout(r), bare), r)
+        r["aliases"] = []; r["sources"] = [r["source"]]; r.setdefault("pictures", []); merged.append(r); continue
+    if r.get("chip") and not first.get("chip"): first["chip"] = r["chip"]
+    for pic in r.get("pictures", []):
+        if pic not in first["pictures"]: first["pictures"].append(pic)
+    for u in r.get("usbIds", []):
+        if u not in first.setdefault("usbIds", []): first["usbIds"].append(u)
+    if r.get("flashMb") and first.get("flashMb") and r["flashMb"] != first["flashMb"]:
+        notes.append(f"{first['label']}: flash size {first['flashMb']} MB in one list, {r['flashMb']} MB in the other; keeping the larger")
+        first["flashMb"] = max(first["flashMb"], r["flashMb"])
+    elif r.get("flashMb") and not first.get("flashMb"): first["flashMb"] = r["flashMb"]
     if r["label"] != first["label"] and r["label"] not in first["aliases"]: first["aliases"].append(r["label"])
     if r["source"] not in first["sources"]: first["sources"].append(r["source"])
     for n in r.get("usbNames", []):
@@ -211,7 +273,7 @@ def kt(s): return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("$",
 lines = ['// GENERATED by tools/make_catalog.py from MeshCore\'s flasher config, MeshCore\'s boards/*.json, the OTAFIX',
          '// bootloader\'s board.h files, Meshtastic\'s hardware list and its boards/*.json. Do not edit by hand: change the generator or',
          '// its inputs and rerun it.',
-         'package org.mobilemeshflasher.core', '', 'internal val generatedBoards: List<Board> = listOf(']
+         'package org.mobilemeshflasher.core', '', 'import org.mobilemeshflasher.core.esp.EspChip', '', 'internal val generatedBoards: List<Board> = listOf(']
 for r in rows:
     args = [f"id = {kt(r['id'])}", f"label = {kt(r['label'])}", f"maker = {kt(r['maker'])}", f"family = ChipFamily.{r['family']}", f"source = {kt(', '.join(r['sources']))}"]
     if r["aliases"]: args.append("aliases = listOf(" + ", ".join(kt(a) for a in r["aliases"]) + ")")
@@ -220,6 +282,11 @@ for r in rows:
         if r["bootloaders"]:
             args.append("bootloaders = listOf(" + ", ".join(f"BootloaderIdentity({kt(b)}, 0x{u:08X}, 0x{c:04X}, {kt(m)})" for b, u, c, m in r["bootloaders"]) + ")")
         if r.get("usbNames"): args.append("usbNames = listOf(" + ", ".join(kt(n) for n in r["usbNames"]) + ")")
+    if r["family"] == "ESP32":
+        if r.get("chip"): args.append(f"chip = EspChip.{r['chip']}")
+        if r.get("flashMb"): args.append(f"flashMb = {r['flashMb']}")
+        if r.get("usbIds"): args.append("usbIds = listOf(" + ", ".join(f"0x{u:08X}" for u in r["usbIds"]) + ")")
+    if r.get("pictures"): args.append("pictures = listOf(" + ", ".join(kt(x) for x in r["pictures"]) + ")")
     if r.get("uf2Families"): args.append("uf2Families = listOf(" + ", ".join(f"0x{f:08X}" for f in r["uf2Families"]) + ")")
     lines.append("    Board(" + ", ".join(args) + "),")
 lines += [")", "",
@@ -232,6 +299,8 @@ lines += [")", ""]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "main", "kotlin", "org", "mobilemeshflasher", "core", "BoardCatalog.kt")
 open(out, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
 
+esp = [r for r in rows if r["family"] == "ESP32"]
+print(f"ESP32 entries: {len(esp)}; chip known for {sum(1 for r in esp if r.get('chip'))}, flash size for {sum(1 for r in esp if r.get('flashMb'))}, USB ids for {sum(1 for r in esp if r.get('usbIds'))}, a picture for {sum(1 for r in rows if r.get('pictures'))} boards of any kind")
 fam = collections.Counter(r["family"] for r in rows)
 print(f"listed by the two projects: {dict(listed)}")
 print(f"{len(rows)} entries after merging: {dict(fam)}")

@@ -2,6 +2,25 @@
 
 An Android app that writes firmware to LoRa mesh boards over a USB cable, with no computer.
 
+## Use at your own risk
+
+This app writes firmware and bootloaders to radio boards. That can go wrong, and when it does the app
+cannot always put it right.
+
+- Firmware made for a different board can leave yours not working, or driving its radio wrongly, until
+  the right firmware is flashed.
+- A bootloader for the wrong board, or a cable pulled during a bootloader update, can leave a board that
+  only a debug probe can recover.
+- The app checks what it can: the chip, the flash size, and the board where USB reveals it. It often
+  cannot tell exactly which board you have, and it cannot know whether a file is right for it.
+- Erasing a board removes its settings, identity and contacts for good.
+
+You are responsible for choosing the right file for your exact board. The software is provided as it is,
+with no warranty of any kind (see `LICENSE`); its authors are not liable for damaged boards or lost data.
+
+The app says the same: in a notice the first three times it is opened, in an amber box that stays on the
+main screen, and in the question it asks before every flash, "Are you sure you have the right firmware?"
+
 ## Install
 
 On the phone, download `MobileMeshFlasher-<version>.apk` from the
@@ -54,6 +73,27 @@ The app works the board out from the cable and the file:
   that announces it has the same layout.
 - An nRF52 board the app cannot recognise can still take a `.zip` update package, which the bootloader
   places itself. Only a `.uf2` check and the erase option need the model.
+
+**Help me identify my board.** USB rarely names a board outright, so the app has a guide for getting
+the rest of the way. It never writes to the board.
+
+1. *Ask the board.* For an ESP32 board it reads the chip and the flash size from the chip's ROM
+   bootloader and restarts the board. A board built on a different chip is ruled out, and so is one
+   whose firmware is laid out for more flash than the board has. For an nRF52 board it lists the boards
+   that announce the same USB name. Firmware with a MeshCore command line can also be asked what it was
+   built for.
+2. *Who made it?* The maker's name is nearly always printed on the board, so the list can be cut to one
+   maker.
+3. *Compare.* Each remaining board links to pictures: Meshtastic's own drawing of it where there is
+   one (opened from Meshtastic's site; the drawings are not copied into this app), and a web picture
+   search. A short checklist says what to look for.
+
+This shortens the list; it does not confirm a board. A Heltec V3 (ESP32-S3, 8 MB, CP2102) comes down
+from 96 ESP32 boards to 37 that fit, 9 of them Heltec's. The published data has gaps: ten ESP32 boards
+have no chip stated and are listed as not placed, the two projects disagree about four boards' flash
+size, and USB ids are sometimes copied between board definitions, so softer facts only change the order
+and never rule a board out. There are no annotated photographs: none are published under a licence this
+app could include, and drawing boards from memory would invite exactly the mistake the guide is for.
 
 **Boards that say the same thing.** RAK3401 boards (the 1 W core) have been found shipped carrying the
 RAK4631's bootloader, and Meshtastic's RAK3401 firmware announces the RAK4631's name too, so a RAK3401
@@ -336,6 +376,10 @@ tools/  make_goldens.py: regenerates the reference files the core tests compare 
 - Board recognition is tested with the USB names and ids two real boards reported (a Seeed Wio Tracker
   L1 Pro, whose bootloader and firmware share one id, and a RAK4631): bootloader or firmware, the
   layout a name gives, and that a name used by boards with different layouts decides nothing.
+- The identification guide is tested with a Heltec V3's and a Heltec V4's readings: the right board must
+  be among the best fits, a board on another chip must be gone, and every listed ESP32 board must be
+  either a candidate for its chip or named as not placed. Reading a board's identity is run against the
+  simulated bootloader, whose flash must be untouched afterwards.
 - The erase image is checked for shape here; what the program does is proved by `tools/make_eraser.py`.
 - Set `MOBILEMESHFLASHER_REAL_FIRMWARE` to a folder of real MeshCore `.bin` files to check they are read as
   the chips they were built for (done once with eight release files for ESP32, S3 and C3).

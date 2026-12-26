@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core
 
+import org.mobilemeshflasher.core.esp.EspChip
+
 enum class ChipFamily {
     /** Any Espressif chip with the ROM serial bootloader: ESP32, S2, S3, C3, C6 and relatives. */
     ESP32,
@@ -37,6 +39,14 @@ class Board(
     val aliases: List<String> = emptyList(),
     /** nRF52: the product names this board's running firmware announces on USB. */
     val usbNames: List<String> = emptyList(),
+    /** ESP32: the chip the board carries, or null if the published data does not say. */
+    val chip: EspChip? = null,
+    /** ESP32: the flash size, in megabytes, the board's firmware is laid out for; 0 if not published. */
+    val flashMb: Int = 0,
+    /** ESP32: the USB vendor:product ids its board definition lists (vendor in the high 16 bits). */
+    val usbIds: List<Long> = emptyList(),
+    /** File names of Meshtastic's own illustrations of this board, on its flasher site. */
+    val pictures: List<String> = emptyList(),
 ) {
     override fun toString(): String = label
 }
@@ -93,6 +103,12 @@ object Boards {
         if ((usbId and 0x8000L) != 0L) return BootState.FIRMWARE
         if ((usbId shr 16) == 0x239AL && usbId in bootloaderUsbIds) return BootState.BOOTLOADER
         return BootState.UNKNOWN
+    }
+
+    /** Every nRF52 board that announces itself on USB as [productName], running firmware or in its bootloader. */
+    fun announcing(productName: String?): List<Board> {
+        val name = norm(productName)
+        return (byBootloaderName[name].orEmpty() + byFirmwareName[name].orEmpty()).distinct()
     }
 
     /** One stand-in for several boards the app treats alike, or null if they differ in layout. */
