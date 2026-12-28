@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animate
@@ -67,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +88,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.mobilemeshflasher.app.map.FoundPlace
 import org.mobilemeshflasher.app.map.OpenStreetMap
+import org.mobilemeshflasher.app.map.WhereNow
 import org.mobilemeshflasher.core.GeoSpot
 import org.mobilemeshflasher.core.MapSpot
 import org.mobilemeshflasher.core.MapTile
@@ -144,6 +148,35 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
     var moving by remember { mutableStateOf<Job?>(null) }
     fun move(work: suspend () -> Unit) { moving?.cancel(); moving = scope.launch { work() } }
 
+    // where the phone is: looked up when the button is tapped, and at no other time
+    val context = LocalContext.current
+    val where = remember { WhereNow(context) }
+    var looking by remember { mutableStateOf<Job?>(null) }
+    /** What came of looking, and whether that is bad news. It goes once the map is moved by hand. */
+    var found by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    fun byHand() { found = null; looking?.cancel(); looking = null }
+    fun look() {
+        found = null
+        if (!where.switchedOn) { found = "Location is switched off on this phone." to true; return }
+        looking?.cancel()
+        looking = scope.launch {
+            var any = false
+            where.look().collect { fix ->
+                any = true
+                moving?.cancel()
+                fix.spot.toMap().let { view.x = it.x; view.y = it.y }
+                view.zoom = if (fix.metres > 400) 13.5 else maxOf(view.zoom, 17.0)
+                found = (if (fix.metres > 400) "Android gave only a rough place, to within about ${if (fix.metres >= 1000) "${(fix.metres + 500) / 1000} km" else "${fix.metres} m"}. Move the map to the spot."
+                    else "This is where you are, to within about ${fix.metres} m. Move the map to correct it.") to (fix.metres > 400)
+            }
+            if (!any) found = "The phone could not find out where it is. Try again outdoors, or near a window." to true
+            looking = null
+        }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        if (answers.values.any { it }) look() else found = "Android does not let the app know where you are, so nothing was looked up. You can allow it in the phone's settings for this app." to true
+    }
+
     fun zoomBy(steps: Float, from: Offset = Offset.Zero) = move {
         var done = 0f
         animate(0f, steps, animationSpec = tween(220)) { v, _ -> view.scale(2f.pow(v - done), from, density); done = v }
@@ -152,6 +185,7 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
     val top: @Composable () -> Unit = {
         TopBar("Pick a place", onBack, "Move the map so that the pin is on the spot")
         Finder(map) { spot, zoom ->
+            byHand()
             moving?.cancel()
             spot.toMap().let { view.x = it.x; view.y = it.y }
             view.zoom = zoom ?: maxOf(view.zoom, 16.0)
@@ -163,6 +197,7 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { at ->
+                            byHand()
                             val by = Offset(size.width / 2f, size.height / 2f) - at
                             move { var done = 0f; animate(0f, 1f, animationSpec = tween(260)) { v, _ -> view.shift(by * (v - done), density); done = v } }
                         },
@@ -184,7 +219,7 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
                             val zoom = event.calculateZoom()
                             path += pan
                             if (event.changes.count { it.pressed } > 1) pinched = true
-                            if (!going && (hypot(path.x, path.y) > viewConfiguration.touchSlop || pinched)) going = true
+                            if (!going && (hypot(path.x, path.y) > viewConfiguration.touchSlop || pinched)) { going = true; byHand() }
                             if (going) {
                                 view.shift(pan, density)
                                 if (zoom != 1f) view.scale(zoom, event.calculateCentroid() - Offset(size.width / 2f, size.height / 2f), density)
@@ -202,8 +237,11 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
                     }
                 })
             Column(Modifier.align(Alignment.CenterEnd).padding(10.dp), Arrangement.spacedBy(8.dp)) {
-                for ((image, says, steps) in listOf(Triple(Icon.Plus, "Zoom in", 1f), Triple(Icon.Minus, "Zoom out", -1f)))
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.Card.copy(alpha = 0.92f)).border(1.dp, Ink.LineStrong, RoundedCornerShape(12.dp))) { IconTap(image, says, Ink.White) { zoomBy(steps) } }
+                MapButton {
+                    if (looking != null) Box(Modifier.size(48.dp).clickable(onClickLabel = "Stop looking") { byHand() }, Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), Ink.Blue, 2.4.dp) }
+                    else IconTap(Icon.Locate, "Where I am now", Ink.Blue, modifier = Modifier.tag("whereNow")) { if (where.allowed) look() else ask.launch(WhereNow.PERMISSIONS) }
+                }
+                for ((image, says, steps) in listOf(Triple(Icon.Plus, "Zoom in", 1f), Triple(Icon.Minus, "Zoom out", -1f))) MapButton { IconTap(image, says, Ink.White) { zoomBy(steps) } }
             }
             Text(OpenStreetMap.CREDIT, Modifier.align(Alignment.BottomEnd).background(Ink.Card.copy(alpha = 0.8f)).clickable(onClickLabel = "Open OpenStreetMap's copyright page", onClick = onCredit).padding(horizontal = 8.dp, vertical = 4.dp),
                 color = Ink.Text, style = MaterialTheme.typography.labelSmall)
@@ -214,7 +252,9 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
             val spot = view.spot
             Column(Modifier.page, Arrangement.spacedBy(10.dp)) {
                 Fact("Pin is at", "${spot.latText}, ${spot.lonText}")
-                if (view.zoom < CLOSE) Small("Zoom in further for the exact spot.", Ink.Amber)
+                if (looking != null && found == null) Small("Finding out where you are…", modifier = Modifier.tag("whereNote"))
+                found?.let { (text, bad) -> Small(text, if (bad) Ink.Amber else Ink.Green, Modifier.tag("whereNote")) }
+                if (found == null && view.zoom < CLOSE) Small("Zoom in further for the exact spot.", Ink.Amber)
                 MainButton("Use this place", Modifier.fillMaxWidth().tag("usePlace"), Icon.Pin) { onPick(spot) }
             }
         }
@@ -232,6 +272,11 @@ fun MapScreen(map: OpenStreetMap, now: GeoSpot?, onCredit: () -> Unit, onPick: (
         answer()
     }
 }
+
+/** A button that lies on the map. */
+@Composable
+private fun MapButton(content: @Composable () -> Unit) =
+    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.Card.copy(alpha = 0.92f)).border(1.dp, Ink.LineStrong, RoundedCornerShape(12.dp))) { content() }
 
 /** Below this zoom a finger's width on the map is more than a street. */
 private const val CLOSE = 14.0

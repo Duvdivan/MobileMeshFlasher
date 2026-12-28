@@ -5,7 +5,7 @@ Flash and set up mesh radios over USB with an Android phone. No computer require
 For [MeshCore](https://meshcore.io) and [Meshtastic](https://meshtastic.org) firmware, on ESP32, nRF52 and
 Raspberry Pi Pico boards.
 
-> This page describes version 2.1, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases/tag/v2.1.0).
+> This page describes version 2.1, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases).
 > Its flashing has run on a few real boards; what is new in 2.1 has only run on simulated ones. The latest full
 > release, 1.0.1, is older and looks different.
 
@@ -35,9 +35,9 @@ Raspberry Pi Pico boards.
 - **Find out which board you have**, when USB does not say.
 - **Talk to a board** through a serial console.
 
-It works offline, and has no access to your location or files. Downloading firmware and the map need the internet;
-the app asks before it first goes online, and [says with whom it talks](docs/HOW_IT_WORKS.md#going-online). No
-advertising, no tracking.
+It works offline, and has no access to your files. Downloading firmware and the map need the internet; the app asks
+before it first goes online, and [says with whom it talks](docs/HOW_IT_WORKS.md#going-online). It asks for your location
+only if you tap *Where I am now* on the map. No advertising, no tracking.
 
 ## Use at your own risk
 

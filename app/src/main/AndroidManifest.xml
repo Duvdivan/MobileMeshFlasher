@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The one thing this app cannot do without is acting as a USB host. It asks for no location or storage access. -->
+    <!-- The one thing this app cannot do without is acting as a USB host. It asks for no access to files. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
 
     <!-- For fetching firmware and for the map. Android gives this at installation and has no question for it, so the app
          asks its own, and stays offline until the answer is yes: see online/Web.kt, the only code that goes online. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the "Where I am now" button on the map. Android asks the person when they first tap it, and never otherwise;
+         until they agree the app has no access at all. See map/WhereNow.kt, the only code that uses it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <!-- These three keep a flash going when the screen is turned off or another app is opened. Android grants
          them at installation without a question; none gives access to anything of the user's. -->

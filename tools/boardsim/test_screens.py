@@ -12,7 +12,7 @@ import zipfile
 import flows as f
 import phone as p
 from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode
-from harness import check, run
+from harness import SHOTS, check, run
 
 
 def node(t, **more):
@@ -188,6 +188,26 @@ def a_place_is_picked_on_the_map(t):
     check(n.settings["lat"] == "48.85837" and n.settings["lon"] == str(float(east)), "and the node is told")
 
 
+def where_i_am_now_asks_first(t):
+    granted = lambda: "ACCESS_FINE_LOCATION: granted=true" in p.adb("shell", "dumpsys package " + p.APP) or "ACCESS_COARSE_LOCATION: granted=true" in p.adb("shell", "dumpsys package " + p.APP)
+    asks = lambda: p.find("access this device.s location")
+    p.adb("shell", "cmd location set-location-enabled true"); n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.press("pickOnMap", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); p.wait_for("Pin is at"); time.sleep(3)
+    check(not asks() and not granted(), "opening the map asks for nothing")
+    p.press("whereNow"); p.wait_for("access this device.s location"); p.tap("Don.t allow", scroll=False); p.wait_for("nothing was looked up"); check(not granted(), "no is no, and the map goes on working")
+    p.press("whereNow"); p.wait_for("access this device.s location"); p.tap("^While using the app$", scroll=False)
+    spot = lambda: [float(v) for v in re.search(r"(-?[\d.]+), (-?[\d.]+)", p.words()).groups()]
+    end = time.time() + 60                                       # a public landmark, sent as satellites would; the emulator first gives a place of its own
+    while time.time() < end and max(abs(spot()[0] - 48.85837), abs(spot()[1] - 2.29448)) > 0.0005:
+        for _ in range(3): p.adb("emu", "geo", "fix", "2.29448", "48.85837"); time.sleep(0.5)
+        if p.by("whereNow") and "Finding out" not in p.words(): p.press("whereNow")
+    text = p.wait_for("This is where you are, to within about"); check(max(abs(spot()[0] - 48.85837), abs(spot()[1] - 2.29448)) < 0.0005, f"the pin is there: {spot()}")
+    if SHOTS: p.shot(os.path.join(SHOTS, "where.png"))
+    m = p.by("map"); x, y = m.middle; p.ask(f"swipe {x} {y} {x - 200} {y} 400"); time.sleep(1); check("This is where you are" not in p.words(), "moved by hand, it no longer says so")
+    p.adb("shell", "cmd location set-location-enabled false"); time.sleep(2)
+    if p.find("Turn on location"): p.tap("^Close$", scroll=False)          # Android's own remark on that
+    p.press("whereNow"); p.wait_for("Location is switched off"); p.adb("shell", "cmd location set-location-enabled true")
+
+
 def observers_can_be_found(t):
     p.tap("^Node settings$"); text = p.wait_for("Connect to a node"); check("Flash observer firmware on an ESP32 board" in text, "how to get one is said before connecting"); p.back(); p.wait_for("STEP 1")
     n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.press("getObserver", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); text = p.wait_for("Get the latest firmware"); check("report what they hear to MQTT brokers" in text, "it leads to the observer firmware")
@@ -341,4 +361,4 @@ def stopping_part_way(t):
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
 
 
-if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map observers_can_be_found the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")

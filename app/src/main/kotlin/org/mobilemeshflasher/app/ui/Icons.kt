@@ -52,6 +52,7 @@ object Icon {
     val Save by lazy { lines("M12,4 v10.5 M7.6,10.4 l4.4,4.3 l4.4,-4.3", "M4.5,16.5 v1.5 a2,2 0 0,0 2,2 h11 a2,2 0 0,0 2,-2 v-1.5") }
     val Outside by lazy { lines("M14,4.5 h5.5 v5.5", "M19.5,4.5 l-8.5,8.5", "M18,14 v4 a2,2 0 0,1 -2,2 H6.5 a2,2 0 0,1 -2,-2 V8 a2,2 0 0,1 2,-2 h4") }
     val Plus by lazy { lines("M12,5 v14 M5,12 h14") }
+    val Locate by lazy { lines(circle(12f, 12f, 6f), "M12,2.8 v3.2 M12,18 v3.2 M2.8,12 h3.2 M18,12 h3.2", "M12,12 v0.01", width = 2f) }
     val Minus by lazy { lines("M5,12 h14") }
     val Eye by lazy { lines("M2.8,12 C4.8,8.2 8.1,5.8 12,5.8 s7.2,2.4 9.2,6.2 c-2,3.8 -5.3,6.2 -9.2,6.2 s-7.2,-2.4 -9.2,-6.2 z", circle(12f, 12f, 2.8f)) }
     val Send by lazy { lines("M4,12.2 L20.2,4 L14.6,20.2 L11,13.3 z", "M11,13.3 L20.2,4") }

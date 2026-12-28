@@ -213,6 +213,11 @@ signal. After that it is a file like any other, with the same checks and the sam
 fingertip. Coordinates can also be pasted into the search box, in the forms map apps give them. The place is only put in
 the form, to five decimals (about a metre); it reaches the node when you write the changes.
 
+*Where I am now* puts the pin where the phone is. Android asks before an app may know that, and the app has it asked only
+when that button is tapped, never before; until you agree it has no access at all. Each tap looks once and stops, and the
+map says how exact the answer is. The place itself is not sent anywhere, but the map's server does see which squares
+around it are fetched. The code is in `app/.../map/WhereNow.kt`.
+
 ## Staying alive during a flash
 
 A flash belongs to the app, not to a screen. While one runs, a foreground service keeps Android from freezing the

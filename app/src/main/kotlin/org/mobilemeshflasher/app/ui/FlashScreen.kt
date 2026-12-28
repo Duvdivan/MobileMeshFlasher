@@ -171,7 +171,7 @@ fun LogText(lines: List<String>) = SelectionContainer {
 @Composable
 private fun About(onRepo: () -> Unit) = Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
     Text("About", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleSmall)
-    Small("Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}. It flashes MeshCore and Meshtastic firmware, and bootloaders, onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore repeaters, room servers and sensors. It has no access to your location or your files, and goes online only if you let it.", modifier = Modifier.padding(top = 5.dp))
+    Small("Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}. It flashes MeshCore and Meshtastic firmware, and bootloaders, onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore repeaters, room servers and sensors. It has no access to your files, goes online only if you let it, and asks where you are only when you tap that button on the map.", modifier = Modifier.padding(top = 5.dp))
     LinkButton("github.com/Duvdivan/MobileMeshFlasher", image = Icon.Outside, onClick = onRepo)
     Small("Independent and open source (MIT). Not affiliated with the MeshCore or Meshtastic projects.")
 }
