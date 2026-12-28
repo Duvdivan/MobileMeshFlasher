@@ -100,7 +100,7 @@ public class UiServer {
             // Asking for a node's descendants along with it saves a round trip to the app for each one, and a
             // window that closes meanwhile would otherwise cost five seconds for every node still asked for.
             AccessibilityNodeInfo root = w.getRoot(AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST | AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE);
-            if (root != null) walk(out, root, w.getLayer(), SystemClock.uptimeMillis() + 800);
+            if (root != null) walk(out, root, w.getLayer(), SystemClock.uptimeMillis() + 3000);
         }
     }
 

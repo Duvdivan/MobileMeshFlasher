@@ -8,7 +8,7 @@ import time
 
 import flows as f
 import phone as p
-from boards import MeshCoreNode, NrfBoard
+from boards import MeshCoreNode, MeshtasticNode, NrfBoard
 from harness import check, run
 
 ZIP = "firmware-rak4631-2.8.3.65961e2-ota.zip"
@@ -112,6 +112,34 @@ def bootloader_update(t):
     check("Confirmed" in text and "WisBlock RAK3401" in text, "the new name confirms it"); check("Choose firmware" in text, "flashing firmware is next")
 
 
+def a_board_known_by_its_bootloader(t):
+    """As it happened: a RAK3401 with its own bootloader, running firmware that calls it a RAK4631. It is asked about once at most."""
+    b = rak(t, boot_name="WisBlock RAK3401").plug(); text = t.watch.until("RAK4631 or RAK3401"); check("firmware on this board calls it" in text, "it says whose word that is")
+    p.tap("^RAK3401$", scroll=False); text = t.watch.until("You confirmed this"); check("comes from the firmware that is on it now" in text, "and explains the name on the card")
+    t.load(SMALL, "RAK_3401_repeater-v1.19.0-a292187.zip", "RAK3401|3401")
+    f.flash(t.watch, 80); p.press("done"); p.tap("^Log$"); check("Its bootloader says so too" in p.wait_for("SUCCESS"), "the bootloader bore it out")
+    b.unplug(); time.sleep(7); f.replug(t.watch, lambda: b.plug("app")); text = t.watch.until("Known from its bootloader", 20); check("RAK4631 or RAK3401" not in text, "the next time it is not asked about")
+
+
+def an_answer_is_remembered(t):
+    b = rak(t).plug(); its_a_4631(t); b.unplug(); time.sleep(7); f.replug(t.watch, lambda: b.plug("app")); time.sleep(4)
+    text = t.watch.until("Recognised from USB", 20); check("RAK4631 or RAK3401" not in text, "the same board is not asked about again")
+    b.unplug(); time.sleep(7); f.replug(t.watch, rak(t, serial="ANOTHER").plug); t.watch.until("RAK4631 or RAK3401", 20)       # a different one is
+
+
+def a_wrong_answer_is_caught(t):
+    b = rak(t, boot_name="WisBlock RAK3401").plug(); its_a_4631(t)
+    t.load(SMALL, RAK, "RAK WisBlock")
+    text, _ = f.flash(t.watch, 60, expect="It did not work"); check("its bootloader says" in text and "Nothing was sent" in text, "the bootloader's word stops it"); check("update mode" not in " ".join(b.log), "and nothing was sent")
+    p.press("done"); t.watch.until("3401", 20)
+
+
+def the_firmware_answers_for_the_board(t):
+    """Meshtastic's firmware for the RAK3401 has the RAK4631's name on USB, but knows what it was built for."""
+    rak(t, firmware=MeshtasticNode.built_for("rak3401-1watt", 117)).plug(); t.watch.until("RAK4631 or RAK3401"); text = t.watch.until("was built for the RAK3401", 25); check("so that is what it is" in text, "its firmware settles it")
+    p.tap("^RAK3401$", scroll=False); t.watch.until("You confirmed this")
+
+
 def the_wrong_bootloader(t):
     b = rak(t, boot_name="WisBlock RAK3401", app_name="WisCore RAK3401 Board").plug(); t.watch.until("Recognised from USB")
     t.load("bootloader_rak4631_otafix2.2.uf2", "update.uf2", "Bootloader update")
@@ -119,4 +147,4 @@ def the_wrong_bootloader(t):
     text, _ = f.flash(t.watch, 60, expect="It did not work"); check("Nothing was sent" in text, "refused by the installed bootloader's name"); check("update mode" not in " ".join(b.log), "and nothing was")
 
 
-if __name__ == "__main__": run(globals(), "firmware_package erase_then_flash always_open_means_no_questions firmware_as_uf2 firmware_that_ignores_the_request a_lost_answer firmware_the_board_turns_down firmware_that_keeps_usb_off firmware_for_another_board the_cable_comes_out bootloader_update the_wrong_bootloader")
+if __name__ == "__main__": run(globals(), "firmware_package erase_then_flash always_open_means_no_questions firmware_as_uf2 firmware_that_ignores_the_request a_lost_answer firmware_the_board_turns_down firmware_that_keeps_usb_off firmware_for_another_board the_cable_comes_out bootloader_update a_board_known_by_its_bootloader an_answer_is_remembered a_wrong_answer_is_caught the_firmware_answers_for_the_board the_wrong_bootloader")

@@ -108,6 +108,53 @@ class MeshCoreNode(Firmware):
         return "Unknown command"
 
 
+class PowerSaverNode(MeshCoreNode):
+    """A PowerSaving build (IoTThinks/MeshCore, PowerSaving-v19): the commands it adds, worded as its source words them."""
+
+    LEVELS = {"on": 3, "conservative": 3, "balanced": 6, "max": 8, "overdrive": 9, "riskyWorkingMax": 10}
+
+    def __init__(self, serial_sleeps=False, **more):
+        super().__init__(**{"version": "v1.19.0-PowerSaving19 (Build: 19-Dec-2026)", **more})
+        self.powersaving, self.serial_sleeps = "on", serial_sleeps
+        self.rx = dict(on=True, level=6, preamble=16, listen=33600, sleep=94900)
+        self.gps, self.period, self.battery, self.hours = "off", 86400, None, 0
+        self.settings["radio.fem.rxgain"] = "off"
+
+    def answer(self, c):
+        reply = self._own(c)
+        return super().answer(c) if reply is None else reply
+
+    def _own(self, c):
+        word, _, rest = c.partition(" ")
+        r = self.rx
+        if c == "get cad": return f"> {self.settings['cad']}; channel busy: 5"
+        if c == "powersaving on" and self.serial_sleeps: self.powersaving = "on"; return "on - After 5 minutes. Serial console will be off."
+        if c == "powersaving on": self.powersaving = "on"; return "on - Immediate effect"
+        if c == "get radio.rxps":
+            return (f"> desired={'on' if r['on'] else 'off'},effective={'armed' if r['on'] else 'continuous'},supported=yes,err=0,fail=0,level={r['level']},catch=10.2,"
+                    f"preamble={r['preamble']},rx={r['listen']},sleep={r['sleep']},erx=34000,eslp=96000")
+        if c.startswith("set radio.rxps "):
+            v = c[15:].split()
+            if v == ["off"]: r["on"] = False
+            elif v[0] in self.LEVELS: r.update(on=True, level=self.LEVELS[v[0]], preamble=16)
+            elif v[0] == "level": r.update(on=True, level=int(v[1]), preamble=int(v[3]) if len(v) > 3 else 0)
+            elif len(v) == 2: r.update(on=True, level=0, preamble=0, listen=int(v[0]), sleep=int(v[1]))
+            else: return "ERROR: use off|on|conservative|balanced|max|overdrive|riskyWorkingMax|level <1-10>|<rx_us> <sleep_us>"
+            return f"OK - on,level={r['level']}"
+        if c == "get radio.fem.rxps": return "> on, inactive (LNA off), 0 gated sleeps"
+        if c in ("gps on", "gps off"): self.gps = rest; return "OK"
+        if c == "gps": return f"> on, waiting, 9 sats 40m ago, periodic ({self.period}s), wake in 23h 10m" if self.gps == "on" else f"> off, periodic ({self.period}s)"
+        if c == "gps period": return f"> {self.period}"
+        if c.startswith("gps period "): self.period = int(c.split()[-1]); self.gps = "on"; return "OK"
+        if c == "gps firstfix": return "> 3600"
+        if c == "batcontrol": return "batt:4012 mV, fwd control: off" if not self.battery else "batt:4012 mV, fwd:on (suspend <%d, resume >=%d mV)" % self.battery
+        if c == "batcontrol off": self.battery = None; return "OK - battery fwd control off"
+        if word == "batcontrol": self.battery = tuple(map(int, rest.split())); return "OK - suspend <%d, resume >=%d mV (now 4012 mV, fwd:on)" % self.battery
+        if c == "get reboot.interval": return f"> {self.hours}" if self.hours else "disabled"
+        if c.startswith("set reboot.interval "): self.hours = int(c.split()[-1]); return f"OK - reboot.interval set to {self.hours}" if self.hours else "reboot.interval disabled"
+        return None
+
+
 class ObserverNode(MeshCoreNode):
     """Observer firmware: a repeater that also reports to MQTT brokers over Wi-Fi (agessaman/MeshCore, src/helpers/CommonCLI_Observer.cpp).
 
@@ -185,6 +232,19 @@ class MeshtasticNode(Firmware):
         golden = pathlib.Path(__file__).parents[2] / "core/src/test/resources/golden/meshtastic_reply_new.bin"
         self.reply = reply or golden.read_bytes()
         self.got = b""
+
+    @classmethod
+    def built_for(cls, env, model, version="2.7.26.54e0d8d"):
+        """One that says it was built as [env], for hardware model number [model]: my_info, metadata and the end of its answer (mesh.proto)."""
+        def number(v):
+            out = b""
+            while True:
+                v, low = v >> 7, v & 0x7F
+                out += bytes([low | (0x80 if v else 0)])
+                if not v: return out
+        def field(n, v): return number(n << 3) + number(v) if isinstance(v, int) else number(n << 3 | 2) + number(len(v)) + v
+        def frame(m): return b"\x94\xc3" + struct.pack(">H", len(m)) + m
+        return cls(frame(field(3, field(1, 1234) + field(13, env.encode()))) + frame(field(13, field(1, version.encode()) + field(9, model))) + frame(field(7, 69420)))
 
     def heard(self, data):
         self.got += data

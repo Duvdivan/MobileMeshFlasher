@@ -30,7 +30,7 @@ class Test:
 def run(where, names):
     files = sys.argv[1]
     wanted = sys.argv[2:] or names.split()
-    bus = Bus(log=lambda *a: None)
+    bus = Bus(int(os.environ.get("SIM_PORT", 3240)), log=lambda *a: None)      # the port the agent in this emulator was given
     failed = 0
     for name in wanted:
         t = Test(bus, files); start = time.time()

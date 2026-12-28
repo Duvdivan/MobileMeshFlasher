@@ -1,6 +1,7 @@
 """Drives the app on the emulator's screen, the way a person would: read what it says, tap, wait.
 
-Needs UiServer running in the emulator (build_ui_server.sh), and ADB set to the path of adb.
+Needs UiServer running in the emulator (build_ui_server.sh), and ADB set to the path of adb. UI_PORT is the port it is
+reached on, for a second emulator beside the first.
 """
 import os
 import re
@@ -11,6 +12,7 @@ import time
 
 ADB = os.environ.get("ADB", "adb")
 APP = "org.mobilemeshflasher.app"
+UI_PORT = int(os.environ.get("UI_PORT", 9009))
 
 
 def adb(*args, raw=False, timeout=150):
@@ -43,7 +45,7 @@ def ask(command):
     for attempt in range(3):
         try:
             if _link is None:
-                s = socket.create_connection(("127.0.0.1", 9009), 10); s.settimeout(20)
+                s = socket.create_connection(("127.0.0.1", UI_PORT), 10); s.settimeout(20)
                 _link = s.makefile("rw", encoding="utf-8", newline="\n")
             _link.write(command + "\n"); _link.flush()
             out = []

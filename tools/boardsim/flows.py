@@ -28,6 +28,7 @@ def put(local, name=None):
     name = name or re.split(r"[/\\]", local)[-1]
     if _sent.get(name, (None,))[0] != local:
         p.adb("shell", "mkdir -p " + FOLDER); p.adb("push", local, FOLDER + name)
+        p.adb("shell", f"content call --uri content://media --method scan_file --arg {FOLDER}{name}")            # or Android's file chooser does not know it yet
         _sent[name] = (local, None)
     return name
 
@@ -36,7 +37,6 @@ def give(name, mime="application/octet-stream"):
     """Opens a file with the app, as tapping a finished download does."""
     local, number = _sent.get(name, (None, None))
     if number is None:
-        p.adb("shell", f"content call --uri content://media --method scan_file --arg {FOLDER}{name}")
         row = p.adb("shell", f"content query --uri content://media/external/file --projection _id --where \"_data='/storage/emulated/0/Download/simfw/{name}'\"")
         found = re.search(r"_id=(\d+)", row)
         assert found, f"{name} is not in the media store: {row}"

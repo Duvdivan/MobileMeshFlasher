@@ -11,7 +11,7 @@ import zipfile
 
 import flows as f
 import phone as p
-from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard
+from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode
 from harness import check, run
 
 
@@ -31,6 +31,7 @@ def retype(field, text):
     for _ in range(2): p.adb("shell", "input keyevent --longpress 123; input keyevent " + " ".join(["67"] * 34))
     if text: p.adb("shell", "input text " + text.replace(" ", "%s")); time.sleep(0.3)
     p.adb("shell", "input keyevent 111"); time.sleep(0.3)
+    if "mInputShown=true" in p.adb("shell", "dumpsys input_method"): p.back()               # the keyboard for numbers does not go by itself
 
 
 # ---- node settings ----
@@ -110,6 +111,86 @@ def an_observer_is_set_up(t):
 def a_text_setting_can_be_cleared(t):
     n, b = node(t); n.settings["guest.password"] = "hello"; t.watch.until("ESP32 board"); connect(t); retype("guest.password", ""); p.tap("Review 1 change", scroll=False); check("cleared" in p.wait_for("Write to the node"), "it says so")
     p.press("write"); t.watch.until("Written and read back", 20); check(n.settings["guest.password"] == "", "the node has no guest password now")
+
+
+def power_saving_is_set_up(t):
+    n = PowerSaverNode(serial_sleeps=True, name="Hilltop"); EspBoard(t.bus, "ESP32-S3", 16, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t)
+    text = ""
+    while "receiver asleep" not in text: p.swipe(); text = p.words()
+    check("receiver asleep 73%" in text and "battery 4.01 V" in text, "how it is doing shows before the section is opened")
+    p.tap("^Power$"); p.wait_for("asleep 73% of the time: listens 34 ms, sleeps 96 ms")
+    p.press("radio.rxps", scroll=True); time.sleep(0.5); p.tap("^Most that is safe$", scroll=False)
+    p.press("gps", scroll=True); p.wait_for("GPS wakes up"); p.press("gps.period", scroll=True); time.sleep(0.5); p.tap("^Every 6 h$", scroll=False)
+    p.press("batcontrol", scroll=True); retype("battery.low", "3.2"); retype("reboot.interval", "48")
+    p.press("review"); text = p.wait_for("Write to the node"); check("Most that is safe" in text and "Every 6 h" in text and "Stops repeating below 3.20 V, starts again at 3.50 V" in text, "every change is in words")
+    p.press("write"); t.watch.until("Written and read back", 30)
+    check((n.rx["level"], n.gps, n.period, n.battery, n.hours) == (8, "on", 21600, (3200, 3500), 48), f"the node has it all: {n.rx} {n.gps} {n.period} {n.battery} {n.hours}")
+    p.press("powersaving", scroll=True) if p.by("powersaving") else (p.top(), p.tap("^Sleep between packets$")); p.press("review"); p.press("write"); t.watch.until("Written and read back", 30); check(n.powersaving == "off", "sleep can be turned off")
+    p.top(); p.tap("^Sleep between packets$"); p.press("review"); p.press("write"); text = t.watch.until("Worth knowing", 30); check("within 5 minutes" in text, "and turning it on says that USB goes to sleep too")
+
+
+def receiver_sleep_by_level_and_by_time(t):
+    n = PowerSaverNode(); EspBoard(t.bus, "ESP32-S3", 16, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t); p.tap("^Power$")
+    p.press("radio.rxps", scroll=True); time.sleep(0.5); p.tap("^By level", scroll=False); p.tap("Catches preambles of: 16 symbols"); time.sleep(0.4); p.tap("^32 symbols$", scroll=False); time.sleep(0.4); p.swipe(500); p.wait_for("32 symbols sleeps longer, but misses nodes")
+    p.press("review"); p.press("write"); t.watch.until("Written and read back", 30); check((n.rx["level"], n.rx["preamble"]) == (6, 32), "a level and a preamble")
+    p.press("radio.rxps", scroll=True); time.sleep(0.5); p.tap("^Exact times", scroll=False); retype("rx.listen", "20"); retype("rx.sleep", "150.5")
+    p.press("review"); check("Listens 20 ms, sleeps 150.5 ms" in p.wait_for("Write to the node"), "in milliseconds"); p.press("write"); t.watch.until("Written and read back", 30); check((n.rx["listen"], n.rx["sleep"]) == (20000, 150500), "exact times")
+
+
+def plain_firmware_shows_no_power_extras(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.tap("^Power$"); text = p.wait_for("Sleep between packets"); check("Receiver sleep" not in text.split("Not offered by this firmware")[0] and "Low-battery cutoff" not in text.split("Not offered by this firmware")[0], "only what it has")
+
+
+def a_key_that_starts_as_wished(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); before = n.fixed["public.key"]; p.tap("^Identity key$"); p.tap("^Make one that starts as you like$", scroll=False)
+    p.press("keyWish"); p.adb("shell", "input text hello"); text = p.wait_for("only 0-9 and A-F"); check(not p.by("startSearch").enabled, "letters that cannot be are refused")
+    p.adb("shell", "input keyevent " + " ".join(["67"] * 6)); p.adb("shell", "input text c0de"); p.wait_for("on this phone", 20); p.press("startSearch"); text = p.wait_for("Found one", 90)
+    found = p.by("foundKey").text; check(found.startswith("C0DE") and len(found) == 64, "it starts as asked: " + found)
+    p.press("useKey"); p.wait_for("Change the identity key"); p.tap("^Change it$", scroll=False); t.watch.until("Identity key changed", 20)
+    key = n.private_key; check(len(key) == 128 and int(key[:2], 16) & 7 == 0 and int(key[62:64], 16) & 0xC0 == 0x40, "the node has a key of the form MeshCore uses"); check(n.fixed["public.key"] != before, "and a new identity")
+    check(public_key(key) == found, "whose public key is the one that was shown")
+
+
+def public_key(private):
+    """The Ed25519 public key of an expanded private key, worked out here from the curve's definition alone."""
+    q = 2 ** 255 - 19; d = -121665 * pow(121666, q - 2, q) % q
+    def add(a, b):
+        k = d * a[0] * b[0] * a[1] * b[1] % q
+        return (a[0] * b[1] + b[0] * a[1]) * pow(1 + k, q - 2, q) % q, (a[1] * b[1] + a[0] * b[0]) * pow(1 - k, q - 2, q) % q
+    point = (15112221349535400772501151409588531511454012693041857206046113283949847762202, 4 * pow(5, q - 2, q) % q); total = (0, 1)
+    n = int.from_bytes(bytes.fromhex(private)[:32], "little")
+    while n:
+        if n & 1: total = add(total, point)
+        point = add(point, point); n >>= 1
+    return (total[1] | (total[0] & 1) << 255).to_bytes(32, "little").hex().upper()
+
+
+def stopping_a_long_search(t):
+    p.tap("^Node settings$"); p.tap("^Make a key$"); p.press("keyWish"); p.adb("shell", "input text 123456789a"); text = p.wait_for("on this phone, on average", 20); check("day" in text, "it says that would take days")
+    p.press("startSearch"); p.wait_for("Looking for 123456789A"); time.sleep(3); text = p.words(); check("a second" in text and "on average" in text, "it shows how it is going"); p.press("stopSearch"); p.wait_for("Choose how the key starts"); p.back(); p.wait_for("Connect to a node")
+
+
+# ---- going online ----
+
+def nothing_goes_online_unasked(t):
+    text = p.words(); check("Use at your own risk" in text, "the main screen")
+    p.press("download", scroll=True); text = p.wait_for("Let the app use the internet"); check("GitHub" in text and "OpenStreetMap" in text and "Nothing about you" in text, "it says what for, and with whom"); p.tap("^Not now$", scroll=False)
+    check("STEP 1" in p.words() or "STEP 2" in p.words(), "no is no"); p.press("online", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); p.wait_for("For downloading firmware and for the map")
+    p.press("online", scroll=True); p.wait_for("Off. Only downloading"); p.top(); p.press("download", scroll=True); p.wait_for("Let the app use the internet")          # taken back, so it asks again
+
+
+def a_place_is_picked_on_the_map(t):
+    """Typed coordinates and dragging work with no internet; the pictures need it, and are not looked at here."""
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.press("pickOnMap", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); p.wait_for("Pick a place")
+    p.press("findPlace"); p.adb("shell", "input text 48.85837,%s2.29448"); p.adb("shell", "input keyevent 66"); p.wait_for("48.85837, 2.29448"); p.press("usePlace"); text = p.wait_for("Review 2 changes"); check("48.85837" in text and "2.29448" in text, "the form has it")
+    p.press("pickOnMap", scroll=True); p.wait_for("48.85837, 2.29448"); m = p.by("map"); x, y = m.middle; p.ask(f"swipe {x} {y} {x - 200} {y} 400"); time.sleep(1.5)
+    east = re.search(r"([\d.]+), ([\d.]+)", p.words())[2]; check(float(east) > 2.2945, "dragging the map moves the pin: " + east); p.press("usePlace"); p.press("review"); p.press("write"); t.watch.until("Written and read back", 20)
+    check(n.settings["lat"] == "48.85837" and n.settings["lon"] == str(float(east)), "and the node is told")
+
+
+def observers_can_be_found(t):
+    p.tap("^Node settings$"); text = p.wait_for("Connect to a node"); check("Flash observer firmware on an ESP32 board" in text, "how to get one is said before connecting"); p.back(); p.wait_for("STEP 1")
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.press("getObserver", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); text = p.wait_for("Get the latest firmware"); check("report what they hear to MQTT brokers" in text, "it leads to the observer firmware")
 
 
 # ---- console ----
@@ -260,4 +341,4 @@ def stopping_part_way(t):
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
 
 
-if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map observers_can_be_found the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
