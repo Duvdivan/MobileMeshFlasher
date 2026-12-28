@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -219,14 +220,16 @@ fun Sheet(title: String, onClose: () -> Unit, image: ImageVector? = null, tint: 
         if (Build.VERSION.SDK_INT >= 35) SideEffect {
             window?.run { attributes = attributes.apply { fitInsetsTypes = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } }
         }
-        Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp), Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp), Alignment.Center) {
+            // with the keyboard up on a phone held sideways there is no room for anything to stay put
+            val cramped = maxHeight < 260.dp
             Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(), RoundedCornerShape(24.dp), color = Color(0xFF162033), border = BorderStroke(1.dp, Ink.LineStrong)) {
-                Column(Modifier.padding(22.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Column((if (cramped) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(if (cramped) 14.dp else 22.dp)) {
+                    if (!cramped) Row(verticalAlignment = Alignment.CenterVertically) {
                         if (image != null) { Badge(image, tint, 40.dp); Spacer(Modifier.width(13.dp)) }
                         Text(title, Modifier.weight(1f).semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
                     }
-                    Column(Modifier.weight(1f, fill = false).padding(top = 14.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp), content = content)
+                    Column(if (cramped) Modifier else Modifier.weight(1f, fill = false).padding(top = 14.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp), content = content)
                     Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, content = buttons)
                 }
             }

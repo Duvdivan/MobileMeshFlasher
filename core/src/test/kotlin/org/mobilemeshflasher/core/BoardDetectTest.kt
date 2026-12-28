@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core
 
+import org.mobilemeshflasher.core.meshtastic.MeshtasticHardware
+import org.mobilemeshflasher.core.meshtastic.MeshtasticInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -125,6 +127,29 @@ class BoardDetectTest {
         assertTrue("WisBlock-RAK4631-Board" in why && "WisBlock-RAK3401-Board" in why)
         assertNull(Boards.bootloaderMismatch("WisBlock-RAK4631-Board", "a bootloader nobody published"))   // proves nothing
         assertNull(Boards.bootloaderMismatch("WisBlock-RAK4631-Board", null))
+    }
+
+    @Test fun `a RAK3401 bootloader or firmware settles which board it is, and a RAK4631's does not`() {
+        // As it happened: a RAK3401 with its own bootloader, running firmware that calls it a RAK4631.
+        for (name in listOf("WisCore RAK4631 Board", "WisBlock RAK4631")) {
+            val q = Lookalikes.questionFor(name)!!
+            val (is4631, is3401) = q.choices
+            assertEquals(is3401, Lookalikes.settledBy(q, "WisBlock RAK3401"))
+            assertNull(Lookalikes.settledBy(q, "WisBlock RAK4631")); assertNull(Lookalikes.settledBy(q, null)); assertNull(Lookalikes.settledBy(q, ""))
+            assertEquals(is3401, Lookalikes.settledByFirmware(q, "RAK 3401"))
+            assertNull(Lookalikes.settledByFirmware(q, "RAK 4631")); assertNull(Lookalikes.settledByFirmware(q, null)); assertNull(Lookalikes.settledByFirmware(q, "RAK3401 on a RAK4631 base"))
+            // Meshtastic's firmware for it uses the RAK4631's USB name, but reports hardware model 117
+            val meshtastic = MeshtasticInfo(null, 117, null, null)
+            assertEquals(is3401, Lookalikes.settledByFirmware(q, MeshtasticHardware.modelOf(meshtastic)))
+            assertNull(Lookalikes.settledByFirmware(q, MeshtasticHardware.modelOf(MeshtasticInfo("rak4631", 9, null, null))))
+            // an answer the bootloader contradicts stops the flash; one it bears out, or says nothing about, does not
+            val why = assertNotNull(Lookalikes.contradiction(Lookalikes.Answer(q, is4631), "WisBlock RAK3401"))
+            assertTrue("Nothing was sent" in why && "RAK3401" in why, why)
+            assertNull(Lookalikes.contradiction(Lookalikes.Answer(q, is3401), "WisBlock RAK3401"))
+            assertNull(Lookalikes.contradiction(Lookalikes.Answer(q, is3401), "WisBlock RAK4631"))
+        }
+        assertTrue("firmware on this board calls it" in Lookalikes.questionFor("WisCore RAK4631 Board")!!.text)
+        assertTrue("bootloader calls it" in Lookalikes.questionFor("WisBlock RAK4631")!!.text)
     }
 
     @Test fun `a board saying it is a RAK4631 may be a RAK3401, so the user is asked`() {

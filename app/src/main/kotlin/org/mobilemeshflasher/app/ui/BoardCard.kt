@@ -30,6 +30,7 @@ import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
+import org.mobilemeshflasher.core.Lookalikes
 
 /** Step 1: what is on the cable, and what the app takes it to be. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -57,7 +58,11 @@ fun BoardCard(a: Assessment, onIdentify: () -> Unit, onChoose: () -> Unit, onFor
                 if (state == BootState.FIRMWARE) Tag("Running firmware")
                 when (a.source) {
                     BoardSource.CHOICE -> Tag(if (a.setup.choice?.fromGuide == true) "From the guide" else "You chose this", Ink.Blue, true)
-                    BoardSource.ANSWER -> Tag("You confirmed this", Ink.Blue, true)
+                    BoardSource.ANSWER -> when (a.setup.answer?.by) {
+                        Lookalikes.By.BOOTLOADER -> Tag("Known from its bootloader", Ink.Green, true)
+                        Lookalikes.By.MEMORY -> Tag("You confirmed this before", Ink.Blue, true)
+                        else -> Tag("You confirmed this", Ink.Blue, true)
+                    }
                     BoardSource.USB_NAME -> Tag("Recognised from USB", Ink.Green, true)
                     else -> {}
                 }
@@ -87,6 +92,8 @@ private fun title(a: Assessment, present: Boolean): String = when {
 /** One or two sentences on what is not known, and why it matters. */
 private fun explain(a: Assessment): String? = when {
     a.source == BoardSource.CHOICE && a.setup.cable.isEmpty() -> "Not plugged in yet."
+    a.source == BoardSource.ANSWER && a.devices.singleOrNull()?.let { it.nrfState == BootState.FIRMWARE && Lookalikes.questionFor(it.productName) != null } == true ->
+        "The RAK4631 name above comes from the firmware that is on it now, not from the board."
     a.source == BoardSource.BOOTLOADER_FILE -> "The bootloader file you chose is for: ${a.board!!.label}."
     a.source != BoardSource.FAMILY_ONLY -> null
     a.board === Boards.otherEsp32 -> "USB does not say which ESP32 board this is. Check that your file is for your exact board; the chip and flash size are checked for you."

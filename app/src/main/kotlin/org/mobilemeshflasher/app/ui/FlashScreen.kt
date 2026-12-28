@@ -64,12 +64,12 @@ import org.mobilemeshflasher.core.Assessment
 /** Where the main screen can lead. */
 class FlashScreenActions(
     val settings: () -> Unit, val console: () -> Unit, val identify: () -> Unit, val chooseBoard: () -> Unit, val forgetBoard: () -> Unit, val look: () -> Unit,
-    val risk: () -> Unit, val repo: () -> Unit, val flash: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, val firmware: FirmwareActions,
+    val risk: () -> Unit, val repo: () -> Unit, val flash: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, val online: (Boolean) -> Unit, val firmware: FirmwareActions,
 )
 
 /** The main screen: which board, which file, and the button that flashes it. */
 @Composable
-fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: List<String>, act: FlashScreenActions) {
+fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: List<String>, online: Boolean, act: FlashScreenActions) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -83,6 +83,9 @@ fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: Lis
                 BoardCard(a, act.identify, act.chooseBoard, act.forgetBoard, act.look)
                 FirmwareCard(a, reading, bundle, act.firmware)
                 LogPanel(log, act.copyLog, act.shareLog)
+                Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+                    ToggleRow("Use the internet", if (online) "For downloading firmware and for the map" else "Off. Only downloading firmware and the map need it", online, Modifier.tag("online"), Icon.Cloud, onChange = act.online)
+                }
                 About(act.repo)
             }
             Spacer(Modifier.navigationBarsPadding().height(if (a.missing != null) 124.dp else 100.dp))
@@ -168,7 +171,7 @@ fun LogText(lines: List<String>) = SelectionContainer {
 @Composable
 private fun About(onRepo: () -> Unit) = Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
     Text("About", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleSmall)
-    Small("Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}. It flashes MeshCore and Meshtastic firmware, and bootloaders, onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore repeaters, room servers and sensors. It has no network, location or storage access.", modifier = Modifier.padding(top = 5.dp))
+    Small("Mobile Mesh Flasher ${BuildConfig.VERSION_NAME}. It flashes MeshCore and Meshtastic firmware, and bootloaders, onto ESP32, nRF52 and Pico mesh radios over USB, and sets up MeshCore repeaters, room servers and sensors. It has no access to your location or your files, and goes online only if you let it.", modifier = Modifier.padding(top = 5.dp))
     LinkButton("github.com/Duvdivan/MobileMeshFlasher", image = Icon.Outside, onClick = onRepo)
     Small("Independent and open source (MIT). Not affiliated with the MeshCore or Meshtastic projects.")
 }

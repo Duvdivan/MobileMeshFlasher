@@ -5,6 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,14 +40,13 @@ import androidx.compose.ui.unit.dp
 import org.mobilemeshflasher.app.flash.BundleState
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.Board
-import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 import org.mobilemeshflasher.core.meshcore.RadioPreset
 
 /** One line of a list to pick from. [words] is what the search box looks through. */
-private class Pick(val title: String, val about: String?, val words: String, val chosen: Boolean, val onPick: () -> Unit)
+internal class Pick(val title: String, val about: String?, val words: String, val chosen: Boolean, val onPick: () -> Unit)
 
 /** A chip that filters a list. */
 @Composable
@@ -53,8 +55,9 @@ fun Filter(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: ()
         colors = FilterChipDefaults.filterChipColors(containerColor = Ink.Raised, labelColor = Ink.Text, selectedContainerColor = Ink.Blue, selectedLabelColor = Ink.Bottom),
         border = FilterChipDefaults.filterChipBorder(true, on, borderColor = Ink.LineStrong, selectedBorderColor = Ink.Blue))
 
+/** A list to search and pick from, with [first] above the rest. [instead], if given, takes the list's place. */
 @Composable
-private fun PickList(title: String, about: String, hint: String, first: Pair<String, List<Pick>>?, rest: List<Pick>, onBack: () -> Unit, filters: (@Composable () -> Unit)? = null) {
+internal fun PickList(title: String, about: String, hint: String, first: Pair<String, List<Pick>>?, rest: List<Pick>, onBack: () -> Unit, filters: (@Composable () -> Unit)? = null, instead: (@Composable ColumnScope.() -> Unit)? = null) {
     var typed by rememberSaveable { mutableStateOf("") }
     val words = typed.lowercase().split(' ').filter { it.isNotBlank() }
     fun List<Pick>.found() = filter { r -> words.all { it in r.words } }
@@ -69,7 +72,8 @@ private fun PickList(title: String, about: String, hint: String, first: Pair<Str
                 if (filters != null) filters()
             }
         }
-        LazyColumn(Modifier.page.weight(1f), contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+        if (instead != null) Column(Modifier.page.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), content = instead)
+        else LazyColumn(Modifier.page.weight(1f), contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             if (top.isNotEmpty()) {
                 item { Heading(first!!.first) }
                 items(top) { Line(it) }
@@ -130,11 +134,7 @@ fun PresetPicker(current: String, onPick: (RadioPreset) -> Unit, onBack: () -> U
 fun BundlePicker(state: BundleState, a: Assessment, onPick: (String) -> Unit, onBack: () -> Unit) {
     val bundle = state.open.bundle
     val likely = remember(bundle, a) {
-        val ids = when (a.source) {
-            BoardSource.CHOICE, BoardSource.ANSWER -> setOf(a.board!!.id)
-            BoardSource.USB_NAME -> (a.devices.firstOrNull()?.productName).let { n -> (Boards.sharingNameWith(n) + Boards.detectEsp32(n)).map { it.id }.toSet() }
-            else -> emptySet()
-        }
+        val ids = likelyBoards(a).map { it.id }.toSet()
         bundle.targets.filter { bundle.boardFor(it)?.id in ids }.toSet()
     }
     fun row(target: String): Pick {

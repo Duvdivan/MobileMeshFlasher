@@ -3,6 +3,7 @@ package org.mobilemeshflasher.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +42,7 @@ import org.mobilemeshflasher.core.FlashOptions
 import org.mobilemeshflasher.core.nrf.BootloaderUf2
 
 class FirmwareActions(
-    val pick: () -> Unit, val sources: () -> Unit, val otherBoard: () -> Unit, val addExtra: () -> Unit, val clearExtras: () -> Unit,
+    val pick: () -> Unit, val download: () -> Unit, val stopLoading: () -> Unit, val sources: () -> Unit, val otherBoard: () -> Unit, val addExtra: () -> Unit, val clearExtras: () -> Unit,
     val options: ((FlashOptions) -> FlashOptions) -> Unit, val useDrive: () -> Unit,
 )
 
@@ -53,11 +57,11 @@ fun FirmwareCard(a: Assessment, reading: Reading?, bundle: BundleState?, act: Fi
                 Text("STEP 2  ·  FIRMWARE", color = Ink.Muted, style = MaterialTheme.typography.labelSmall)
                 Text(if (firmware == null) "Choose a firmware file" else headline(a), Modifier.tag("fileTitle"), color = Ink.White, style = MaterialTheme.typography.titleMedium)
             }
-            if (firmware != null && reading == null) LinkButton("Change", onClick = act.pick)
+            if (firmware != null && reading == null) Change(act)
         }
         Spacer(Modifier.height(12.dp))
         when {
-            reading != null -> ReadingFile(reading)
+            reading != null -> ReadingFile(reading, act.stopLoading)
             firmware == null -> Empty(act)
             else -> Loaded(a, firmware, bundle, act)
         }
@@ -78,11 +82,23 @@ private fun headline(a: Assessment): String {
     }
 }
 
+/** Another file: from the phone, or a fresh download. */
 @Composable
-private fun ReadingFile(r: Reading) {
+private fun Change(act: FirmwareActions) = Box {
+    var open by remember { mutableStateOf(false) }
+    LinkButton("Change") { open = true }
+    DropdownMenu(open, { open = false }, containerColor = Ink.Raised, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Ink.LineStrong)) {
+        for ((text, image, go) in listOf(Triple("Browse files", Icon.Folder, act.pick), Triple("Download the latest", Icon.Save, act.download)))
+            DropdownMenuItem({ Text(text, color = Ink.White, style = MaterialTheme.typography.bodyLarge) }, { open = false; go() }, leadingIcon = { Glyph(image, Ink.Blue) })
+    }
+}
+
+@Composable
+private fun ReadingFile(r: Reading, onStop: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), Ink.Blue, 2.4.dp)
-        Body("Reading ${r.name}${r.percent?.let { "  $it%" } ?: "…"}", Ink.Muted)
+        Body(if (r.downloaded == null) "Reading ${r.name}${r.percent?.let { "  $it%" } ?: "…"}" else "Downloading ${r.name}${if (r.downloaded > 0) ", %.1f MB".format(r.downloaded / 1048576f) else "…"}", Ink.Muted, Modifier.weight(1f))
+        if (r.downloaded != null) LinkButton("Cancel", onClick = onStop)
     }
     if (r.percent != null) LinearProgressIndicator({ r.percent / 100f }, Modifier.fillMaxWidth().padding(top = 10.dp), Ink.Blue, Ink.Raised)
 }
@@ -96,7 +112,8 @@ private fun Empty(act: FirmwareActions) {
             Small("A .bin, .uf2 or .zip, or a whole Meshtastic release zip", modifier = Modifier.padding(top = 3.dp))
         }
     }
-    LinkButton("Where to get firmware", Modifier.padding(top = 4.dp), Icon.Outside, onClick = act.sources)
+    SideButton("Download the latest", Modifier.fillMaxWidth().padding(top = 10.dp).tag("download"), Icon.Save, onClick = act.download)
+    LinkButton("Where to get firmware", Modifier.padding(top = 2.dp), Icon.Outside, onClick = act.sources)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

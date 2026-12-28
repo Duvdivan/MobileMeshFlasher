@@ -24,17 +24,21 @@ import org.mobilemeshflasher.app.node.NodeState
 import org.mobilemeshflasher.app.node.NodeViewModel
 import org.mobilemeshflasher.core.meshcore.ConfigField
 import org.mobilemeshflasher.core.meshcore.FieldKind
-import org.mobilemeshflasher.core.meshcore.IdentityKey
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 import org.mobilemeshflasher.core.meshcore.NodeConfig
 import org.mobilemeshflasher.core.meshcore.PathHash
-import java.security.SecureRandom
 
 private const val NOT_READ = "\u0000"
 
-/** One setting of a node, in the kind of input that suits it. */
+/** One setting of a node, in the kind of input that suits it, and what the node says about how it is working out. */
 @Composable
-fun SettingField(s: NodeState, f: ConfigField, vm: NodeViewModel) {
+fun SettingField(s: NodeState, f: ConfigField, vm: NodeViewModel) = Column {
+    SettingInput(s, f, vm)
+    NowLine(s, f)
+}
+
+@Composable
+private fun SettingInput(s: NodeState, f: ConfigField, vm: NodeViewModel) {
     val held = s.held(f)
     val value = s.shown(f)
     val marked = s.changes.any { it.first === f }
@@ -119,36 +123,6 @@ fun PathHashAdvice(vm: NodeViewModel) =
             LinkButton("Keep 1 byte", Modifier.fillMaxWidth(), onClick = vm::closePathHashAdvice)
         }
     }) { for (p in PathHash.ADVICE.split("\n\n")) Body(p) }
-
-/** The three things that can be done with a node's identity key. */
-@Composable
-fun IdentityKeys(vm: NodeViewModel, onClose: () -> Unit) {
-    var step by rememberSaveable { mutableStateOf("menu") }
-    var key by rememberSaveable { mutableStateOf("") }
-    when (step) {
-        "menu" -> Sheet("Identity key", onClose, Icon.Key, buttons = { SideButton("Close", Modifier.weight(1f), onClick = onClose) }) {
-            Body("A node's private key is its identity. Its public key, the address other nodes know it by, follows from it.", Ink.Muted)
-            SideButton("Give it a new random key", Modifier.fillMaxWidth()) { key = IdentityKey.generate(ByteArray(32).also { SecureRandom().nextBytes(it) }); step = "random" }
-            SideButton("Enter a key", Modifier.fillMaxWidth()) { key = ""; step = "enter" }
-            SideButton("Show its key, to back it up", Modifier.fillMaxWidth()) { step = "show" }
-        }
-        "enter" -> {
-            val problem = IdentityKey.problemWith(key)
-            Sheet("Enter a key", onClose, Icon.Key, buttons = { SideButton("Cancel", Modifier.weight(1f), onClick = onClose); MainButton("Continue", Modifier.weight(1f), enabled = problem == null) { step = "entered" } }) {
-                Body("Paste a MeshCore private key: 128 hex characters, as another node shows with “Show its key” or `get prv.key`.", Ink.Muted)
-                Entry(key, { key = it }, hint = "128 hex characters", problem = if (key.isBlank()) null else problem, single = false, style = Mono, keyboard = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Ascii))
-            }
-        }
-        "show" -> Sheet("Show the identity key?", onClose, Icon.Eye, Ink.Amber, buttons = { SideButton("Cancel", Modifier.weight(1f), onClick = onClose); MainButton("Show", Modifier.weight(1f)) { onClose(); vm.revealIdentityKey() } }) {
-            Body("Anyone who has a node's private key can pose as that node. It is shown on screen only: not written to the log, and never put in a saved settings file.")
-        }
-        else -> Sheet("Change the identity key?", onClose, Icon.Warning, Ink.Amber, buttons = { SideButton("Cancel", Modifier.weight(1f), onClick = onClose); MainButton("Change it", Modifier.weight(1f)) { onClose(); vm.setIdentityKey(key) } }) {
-            Body(if (step == "random") "This gives the node a new, random identity." else "This gives the node the identity in the key you entered.")
-            Body("Its public key changes, so other nodes and apps will see it as a different node. The key it has now is replaced: back it up first if you may want it again.")
-            Body("The node checks the key, and keeps its old one if it refuses.", Ink.Muted)
-        }
-    }
-}
 
 /** A key the node has just given, or the public key that follows from one it has just been given. */
 @Composable

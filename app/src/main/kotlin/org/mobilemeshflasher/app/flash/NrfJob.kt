@@ -8,6 +8,7 @@ import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.FlashException
+import org.mobilemeshflasher.core.Lookalikes
 import org.mobilemeshflasher.core.UsbBoard
 import org.mobilemeshflasher.core.UsbTouch
 import org.mobilemeshflasher.core.nrf.BootloaderUf2
@@ -42,6 +43,12 @@ class NrfJob(private val usb: UsbAccess, private val run: RunTracker) {
         if (device.nrfState != BootState.BOOTLOADER) {
             device = askForBootloader(device)
             asked = true
+        }
+
+        // The firmware may have carried another board's name; the bootloader's is the board's own.
+        a.setup.answer?.let { answer ->
+            Lookalikes.contradiction(answer, device.productName)?.let { throw FlashException(it) }
+            if (Lookalikes.settledBy(answer.question, device.productName) != null) run.log("Its bootloader says so too: it is a ${answer.short}.")
         }
 
         val fileBoardId = if (bootloader) BootloaderUf2.read(firmware.bytes).boardId else null
@@ -101,9 +108,10 @@ class NrfJob(private val usb: UsbAccess, private val run: RunTracker) {
      */
     private suspend fun askForBootloader(device: UsbBoard): UsbBoard {
         run.detail("asking the firmware to restart into it")
-        usb.open(device).use { UsbTouch.send(it) }
+        val serial = usb.open(device).use { link -> usb.serialOf(device).also { UsbTouch.send(link) } }
         val back = usb.await(8_000) { it.family == ChipFamily.NRF52840 && it.path != device.path }
         if (back != null) {
+            if (serial != null && back.nrfState == BootState.BOOTLOADER) back.productName?.let { usb.memory.sawBootloader(serial, it) }
             run.log("Board restarted into its bootloader: $back")
             delay(500)   // let the bootloader's USB settle
             return back

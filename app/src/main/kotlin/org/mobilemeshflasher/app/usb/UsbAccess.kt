@@ -30,6 +30,7 @@ import kotlin.coroutines.resume
 /** Finds boards on the phone's USB port, gets the user's permission to use them, and opens their serial ports. */
 class UsbAccess(private val context: Context, private val foreground: Foreground) {
     private val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+    val memory = BoardMemory(context)
 
     private val _awaitingAnswer = MutableStateFlow(false)
     /** True while Android has yet to be told whether the app may use a board. */
@@ -53,6 +54,12 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
 
     /** Where everything on USB is plugged in now, so that a board that restarts can be told from one that was there all along. */
     fun paths(): Set<String> = manager.deviceList.keys.toSet()
+
+    /** Whether [board] can be used without Android asking first. */
+    fun mayUse(board: UsbBoard): Boolean = manager.deviceList[board.path]?.let(manager::hasPermission) == true
+
+    /** The serial number [board] gives on USB; null if it has none, or Android has yet to give access to it. */
+    fun serialOf(board: UsbBoard): String? = try { manager.deviceList[board.path]?.serialNumber?.trim()?.ifEmpty { null } } catch (_: SecurityException) { null }
 
     fun isPresent(board: UsbBoard): Boolean = manager.deviceList.containsKey(board.path)
 
@@ -92,6 +99,13 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
     }
 
     private suspend fun ask(device: UsbDevice): Boolean {
+        systemQuestion(device)?.let { return it }
+        return withTimeoutOrNull(ANSWER_MS) { request(device) }
+            ?: throw FlashException("Android's question about using the board was not answered, so nothing was done.")
+    }
+
+    /** Waits for Android's own question about [device] to come and go. True if access was given, false if the board left, null if it has still to be asked for. */
+    private suspend fun systemQuestion(device: UsbDevice): Boolean? {
         val began = SystemClock.elapsedRealtime()
         val appeared = noticed[device.deviceName] ?: began
         while (true) {
@@ -101,14 +115,15 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
             val now = SystemClock.elapsedRealtime()
             if (inFront != null) {
                 val answered = foreground.coveredAt > appeared && now - inFront > SETTLE_MS
-                if (answered || now - appeared > SYSTEM_QUESTION_MS) break
+                if (answered || now - appeared > SYSTEM_QUESTION_MS) return null
             }
             if (now - began > ANSWER_MS) throw FlashException("Android's question about using the board was not answered, so nothing was done.")
             delay(100)
         }
-        return withTimeoutOrNull(ANSWER_MS) { request(device) }
-            ?: throw FlashException("Android's question about using the board was not answered, so nothing was done.")
     }
+
+    /** Waits until it is clear whether Android gives access to [board] of its own accord, without asking for it. */
+    suspend fun settle(board: UsbBoard): Boolean = try { manager.deviceList[board.path]?.let { systemQuestion(it) } == true } catch (_: FlashException) { false }
 
     /** Shows Android's "allow access to this USB device?" and waits for the answer. */
     private suspend fun request(device: UsbDevice): Boolean = suspendCancellableCoroutine { cont ->
@@ -140,6 +155,8 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
         if (!obtain(device)) {
             throw FlashException(if (isPresent(board)) "Android was not allowed to use the board, so nothing was done." else "The board left USB. Check the cable, then try again.")
         }
+        // the one name of a board that no firmware can have changed
+        if (board.nrfState == BootState.BOOTLOADER && board.productName != null) serialOf(board)?.let { memory.sawBootloader(it, board.productName!!) }
         val port = driverFor(device).ports.first()
         val connection = manager.openDevice(device)
             ?: throw FlashException("Could not open the USB device. Unplug it, plug it back in and try again.")

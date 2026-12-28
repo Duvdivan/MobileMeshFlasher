@@ -1,6 +1,6 @@
 package org.mobilemeshflasher.core
 
-/** Somewhere firmware for these boards is published. The app has no network access; these open in the browser. */
+/** Somewhere firmware for these boards is published. These open in the browser; what the app can fetch by itself is in [FirmwareFeed]. */
 class FirmwareSource(val name: String, val about: String, val url: String)
 
 /**

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,11 +23,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.mobilemeshflasher.app.online.Downloads
 import org.mobilemeshflasher.app.usb.Foreground
 import org.mobilemeshflasher.app.usb.UsbAccess
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.BoardChoice
+import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.DriveInfo
 import org.mobilemeshflasher.core.Firmware
@@ -34,12 +38,13 @@ import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.FlashOptions
 import org.mobilemeshflasher.core.FlashSetup
 import org.mobilemeshflasher.core.Lookalikes
+import org.mobilemeshflasher.core.Offer
 import org.mobilemeshflasher.core.Uf2Drive
 import org.mobilemeshflasher.core.UsbBoard
 import org.mobilemeshflasher.core.UsbTouch
 
-/** Where a file is up to while it is being read, or why it could not be. */
-data class Reading(val name: String, val percent: Int?)
+/** Where a file is up to while it is being read. [downloaded] is how many bytes of it have come, for one that is being fetched. */
+data class Reading(val name: String, val percent: Int?, val downloaded: Long? = null)
 
 /** A release zip that is open, and the board picked from it, if one has been. */
 class BundleState(val open: OpenBundle, val target: String? = null, val notes: List<String> = emptyList(), /** The list of boards is showing. */ val asking: Boolean = true)
@@ -71,11 +76,12 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
 
     val isRunning: Boolean get() = run.value.let { it != null && it.outcome == null }
 
+    private val which = WhichBoard(usb, scope, ::recognised)
+
     /** The question to ask about the board on the cable, when it announces a name two different boards share. */
-    val question: StateFlow<Lookalikes.Question?> = combine(setup, run) { s, r ->
-        if (s.answer != null || s.choice != null || r != null) null
-        else s.cable.firstOrNull { it.family == ChipFamily.NRF52840 }?.let { Lookalikes.questionFor(it.productName) }
-    }.distinctUntilChanged { a, b -> a?.title == b?.title }.stateIn(scope, SharingStarted.Eagerly, null)
+    val question: StateFlow<Unsure?> = combine(setup, run, which.unsure) { s, r, u ->
+        u.takeIf { s.answer == null && s.choice == null && r == null }
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
 
     private var job: Job? = null
     private var loading: Job? = null
@@ -101,6 +107,13 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
             val same = s.cable.size == now.size && s.cable.zip(now).all { (a, b) -> a.path == b.path && a.productName == b.productName }
             if (same) s else s.with(cable = now)
         }
+        which.learn(now)
+        // a bootloader has the last word on what its board is
+        setup.value.answer?.let { a ->
+            val proved = now.firstNotNullOfOrNull { b -> if (b.nrfState == BootState.BOOTLOADER) Lookalikes.settledBy(a.question, b.productName) else null }
+            if (proved != null && proved !== a.choice) setup.update { it.with(answer = Lookalikes.Answer(a.question, proved, Lookalikes.By.BOOTLOADER)) }
+        }
+        considerBoard()
         // An answer about "the board on the cable" belongs to that board. One restarting into its bootloader
         // also leaves USB for a moment, so wait and see whether anything comes back.
         forgetting?.cancel()
@@ -110,11 +123,46 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
         }
     }
 
-    fun choose(choice: BoardChoice?) = setup.update { it.with(choice = choice, answer = null) }
+    private fun nrfOnCable(): UsbBoard? = setup.value.cable.firstOrNull { it.family == ChipFamily.NRF52840 }
+
+    /** Settles which board is on the cable if its name leaves that open. Not during a run, when it comes and goes. */
+    private fun considerBoard() {
+        if (isRunning) return
+        which.consider(if (setup.value.let { it.answer == null && it.choice == null }) nrfOnCable() else null)
+    }
+
+    fun choose(choice: BoardChoice?) {
+        if (choice != null && setup.value.answer != null) which.remember(nrfOnCable(), null)        // the answer was not right after all
+        setup.update { it.with(choice = choice, answer = null) }
+        considerBoard()
+    }
+
+    /** What the board on the cable calls itself, and what part of it says so. */
+    private fun calledItself(board: UsbBoard?) = "The ${if (board?.nrfState == BootState.BOOTLOADER) "board's bootloader" else "firmware on the board"} calls it “${board?.productName}”"
 
     fun answer(answer: Lookalikes.Answer) {
-        log.add("Board on the cable says “${setup.value.cable.firstOrNull { it.family == ChipFamily.NRF52840 }?.productName}”; you said it is a ${answer.short}.")
+        val board = nrfOnCable()
+        which.stopAsking()
+        log.add("${calledItself(board)}; you said it is a ${answer.short}.")
+        which.remember(board, answer.choice)
         setup.update { it.with(answer = answer) }
+    }
+
+    /** The app knew the board on the cable from before. */
+    private fun recognised(answer: Lookalikes.Answer, board: UsbBoard) {
+        log.add("${calledItself(board)}, but ${if (answer.by == Lookalikes.By.BOOTLOADER) "its bootloader is a ${answer.short}'s" else "you have said before that it is a ${answer.short}"}, so it is taken for that.")
+        setup.update { if (it.answer == null && it.choice == null) it.with(answer = answer) else it }
+    }
+
+    fun askFirmware() = which.askFirmware(setup.value.cable)
+
+    /** Whether it is settled which board is on the cable, as it has to be before a flash. If not, the question is put now. */
+    fun boardIsSettled(): Boolean {
+        val board = nrfOnCable() ?: return true
+        val s = setup.value
+        if (s.answer != null || s.choice != null || Lookalikes.questionFor(board.productName) == null) return true
+        which.askNow(board)
+        return setup.value.answer != null
     }
 
     fun setOptions(change: (FlashOptions) -> FlashOptions) = setup.update { it.with(options = change(it.options)) }
@@ -152,6 +200,38 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
             }
         }
     }
+
+    /** Fetches [offer] and makes it the file to flash. */
+    fun fetch(offer: Offer, downloads: Downloads) {
+        if (isRunning) return
+        loading?.cancel()
+        reading.value = Reading(offer.title, null, 0)
+        loading = scope.launch(Dispatchers.IO) {
+            try {
+                var shown = 0L
+                val got = downloads.fetch(offer) { done, of ->
+                    ensureActive()                                      // the person has had enough of waiting
+                    if (done - shown > 40_000 || done == of) { shown = done; reading.value = Reading(offer.title, if (of > 0) (done * 100 / of).toInt() else null, done) }
+                }
+                ensureActive()
+                closeBundle()
+                log.add("${if (got.kept) "Took from the phone" else "Downloaded"} ${offer.publisher.label} ${offer.version} for ${offer.title}:")
+                use(got.main, got.extras)
+                for (extra in got.extras) log.add("  and %s (%,d bytes)".format(extra.name, extra.bytes.size))
+                for (note in got.notes) log.add("  Note: $note")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                log.add("Could not download ${offer.title}: ${e.message}")
+                trouble.value = "The download did not work. ${e.message ?: "The connection was lost."}"
+            } finally {
+                if (isActive) reading.value = null
+            }
+        }
+    }
+
+    fun stopLoading() { loading?.cancel(); reading.value = null }
 
     /**
      * Makes [firmware] the file to flash. A new file is a new decision, so what was set for the old one goes:
@@ -273,6 +353,7 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
         log.add(heading)
         val tracker = RunTracker({ change -> run.update { it?.let(change) } }, log::add) { stopRequested }
         job = scope.launch(Dispatchers.IO) {
+            which.letGo()
             store.begun(title)
             val notifier = launch { keepAlive(title) }
             try {

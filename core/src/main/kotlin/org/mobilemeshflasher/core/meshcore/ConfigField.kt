@@ -29,13 +29,19 @@ class ConfigField(
     val normalise: (String) -> String = { it.trim() },
     /** What the node's own words for a choice mean, where they do not speak for themselves. */
     private val meanings: Map<String, String> = emptyMap(),
+    /** True for a choice that also takes values outside its list. */
+    private val open: Boolean = false,
+    /** Makes sense of what [readCommand] was answered with, for a setting whose answer is not simply its value. */
+    val readAnswer: ((String) -> Reading)? = null,
+    /** Words for a value that [meanings] does not have. */
+    private val inWordsElse: ((String) -> String)? = null,
     private val check: (String) -> String? = { null },
 ) {
     /** True for a setting that is simply on or off. */
     val isSwitch: Boolean get() = kind == FieldKind.CHOICE && choices == listOf("on", "off")
 
     /** A value of this setting in words. */
-    fun inWords(value: String): String = meanings[value] ?: if (kind == FieldKind.CHOICE) value.replaceFirstChar { it.uppercase() } else value
+    fun inWords(value: String): String = meanings[value] ?: inWordsElse?.invoke(value) ?: if (kind == FieldKind.CHOICE) value.replaceFirstChar { it.uppercase() } else value
 
     /** The space after the name stays even when [value] is blank: without it the node does not know the command. */
     fun writeCommand(value: String): String = writePrefix + value
@@ -43,7 +49,7 @@ class ConfigField(
     /** Why [value] cannot be sent, or null if it can. */
     fun problemWith(value: String): String? {
         if (value.contains('\r') || value.contains('\n')) return "$label cannot contain a line break."
-        if (kind == FieldKind.CHOICE && choices.isNotEmpty() && value !in choices) {
+        if (kind == FieldKind.CHOICE && !open && choices.isNotEmpty() && value !in choices) {
             return "$label must be one of: ${choices.joinToString(", ")}."
         }
         if (kind == FieldKind.NUMBER) {
@@ -105,7 +111,12 @@ object MeshCoreFields {
     private const val ACCESS = "Access"
     private const val ROUTING = "Routing"
     private const val ADVERTS = "Adverts"
-    private const val POWER = "Power"
+
+    /**
+     * On or off, whatever comes after it: PowerSaving builds answer `get cad` with "on; channel busy: 5". Older firmware
+     * takes a longer name it does not know for the shorter one it begins with, and answers that; it lacks the setting.
+     */
+    private fun onOrOff(answer: String): Reading = answer.trim().substringBefore(';').lowercase().let { if (it == "on" || it == "off") Reading.Value(it) else Reading.Unsupported }
 
     val all: List<ConfigField> = listOf(
         ConfigField("name", "Node name", IDENTITY, hint = "up to 23 bytes with a location, 31 without",
@@ -118,7 +129,7 @@ object MeshCoreFields {
             normalise = ::normaliseRadio, check = ::checkRadio),
         ConfigField("tx", "Transmit power (dBm)", RADIO, FieldKind.NUMBER, min = 1.0, max = 22.0, normalise = ::number,
             hint = "the radio chip's level; a 1 W board amplifies it further"),
-        ConfigField("radio.rxgain", "Boosted receive gain", RADIO, FieldKind.CHOICE, onOff),
+        ConfigField("radio.rxgain", "Boosted receive gain", RADIO, FieldKind.CHOICE, onOff, readAnswer = ::onOrOff),
 
         ConfigField("password", "New admin password", ACCESS, FieldKind.SECRET, hint = "leave blank to keep the current one",
             readCommand = null, writePrefix = "password ", check = maxBytes(15, "The admin password")),
@@ -137,7 +148,7 @@ object MeshCoreFields {
         ConfigField("af", "Airtime factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 9.0, normalise = ::number,
             hint = "1 ≈ 50% duty, 9 ≈ 10%"),
         ConfigField("int.thresh", "Interference threshold", ROUTING, FieldKind.NUMBER, normalise = ::number),
-        ConfigField("cad", "Channel activity detection", ROUTING, FieldKind.CHOICE, onOff),
+        ConfigField("cad", "Channel activity detection", ROUTING, FieldKind.CHOICE, onOff, readAnswer = ::onOrOff),
         ConfigField("agc.reset.interval", "AGC reset interval (s)", ROUTING, FieldKind.NUMBER, min = 0.0, max = 1020.0, normalise = ::number),
         ConfigField("multi.acks", "Multi-acks", ROUTING, FieldKind.CHOICE, listOf("0", "1"), meanings = mapOf("0" to "Off", "1" to "On")),
         ConfigField("flood.max", "Max hops, flood", ROUTING, FieldKind.NUMBER, min = 0.0, max = 64.0, normalise = ::number),
@@ -150,11 +161,7 @@ object MeshCoreFields {
             normalise = ::number, hint = "60 to 240, or 0 to turn off", check = zeroOr(60, "The zero-hop advert interval")),
         ConfigField("advert.loc", "Location in adverts", ADVERTS, FieldKind.CHOICE, listOf("none", "share", "prefs"),
             meanings = mapOf("none" to "Leave it out", "share" to "From the node's GPS", "prefs" to "The latitude and longitude set here")),
-
-        ConfigField("powersaving", "Power saving", POWER, FieldKind.CHOICE, onOff, roles = setOf(Role.REPEATER),
-            readCommand = "powersaving", writePrefix = "powersaving ",
-            normalise = { v -> v.trim().lowercase().let { if (it.startsWith("on")) "on" else if (it.startsWith("off")) "off" else it } }),
-    )
+    ) + PowerFields.all
 
     fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key } ?: ObserverFields.all.firstOrNull { it.key == key }
 
@@ -162,11 +169,14 @@ object MeshCoreFields {
     fun forNode(role: Role?, observer: List<ConfigField>): List<ConfigField> =
         forRole(role).let { all -> all.filter { it.section == IDENTITY || it.section == RADIO } + observer + all.filter { it.section != IDENTITY && it.section != RADIO } }
 
+    /** Whether the setting [key] matters as things stand, given the [value] of each other one. */
+    fun matters(key: String, value: (String) -> String?): Boolean = ObserverFields.matters(key, value) && PowerFields.matters(key, value)
+
     fun forRole(role: Role?): List<ConfigField> = all.filter { it.roles == null || role == null || role in it.roles }
 
     /**
      * A snapshot of the community radio presets MeshCore's app server publishes (docs/radio_presets.md).
-     * This app has no network access, so the list cannot refresh itself: check a preset against your
+     * The list does not refresh itself: check a preset against your
      * local mesh before relying on it. Any other values can be typed in or carried in a saved file.
      */
     val presets = listOf(

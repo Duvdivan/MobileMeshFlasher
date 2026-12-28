@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core.meshcore
 
+import org.mobilemeshflasher.core.ed25519.Point
+import java.math.BigInteger
 import java.security.MessageDigest
 
 /**
@@ -36,5 +38,11 @@ object IdentityKey {
         key[0] = (key[0].toInt() and 248).toByte()
         key[31] = ((key[31].toInt() and 63) or 64).toByte()
         return key.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+    }
+
+    /** The public key that follows from the private key [key], as 64 hex characters. */
+    fun publicKeyOf(key: String): String {
+        val scalar = clean(key).take(64).chunked(2).foldIndexed(BigInteger.ZERO) { i, sum, byte -> sum + BigInteger(byte, 16).shiftLeft(8 * i) }
+        return (Point.BASE * scalar).encoded().joinToString("") { "%02X".format(it.toInt() and 0xFF) }
     }
 }

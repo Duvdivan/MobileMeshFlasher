@@ -34,6 +34,9 @@ object MeshtasticHardware {
         return Finding(false, targets.filter { it.hwModel == model })
     }
 
+    /** The project's name for the hardware the firmware was built for, such as "RAK3401"; null if it does not say. */
+    fun modelOf(info: MeshtasticInfo): String? = find(info).targets.map { it.slug }.distinct().singleOrNull()
+
     /** The finding as one sentence, for the person holding the board. */
     fun describe(info: MeshtasticInfo): String {
         val found = find(info)

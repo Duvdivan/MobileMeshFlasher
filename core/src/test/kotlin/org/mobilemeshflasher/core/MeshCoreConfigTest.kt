@@ -189,7 +189,7 @@ class MeshCoreConfigTest {
     @Test fun `room servers and repeaters get their own fields`() {
         val repeater = MeshCoreFields.forRole(Role.REPEATER).map { it.key }
         val room = MeshCoreFields.forRole(Role.ROOM_SERVER).map { it.key }
-        assertTrue("powersaving" in repeater && "powersaving" !in room)
+        assertTrue("ro.password" in repeater && "ro.password" !in room)
         assertTrue("allow.read.only" in room && "allow.read.only" !in repeater)
         assertTrue("name" in repeater && "name" in room)
     }

@@ -21,6 +21,7 @@ import org.mobilemeshflasher.app.flash.Drive
 import org.mobilemeshflasher.app.flash.Drives
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.BoardSource
+import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.DriveInfo
 import org.mobilemeshflasher.core.Firmware
@@ -50,13 +51,17 @@ fun ConfirmFlash(a: Assessment, onYes: () -> Unit, onNo: () -> Unit) {
         Comparison(a, boardInWords(a))
         for (w in a.warnings) Note(w, NoteKind.WARNING, title = "Check this")
         if (boot) {
-            if (a.source == BoardSource.ANSWER) Body("The board calls itself “${a.devices.firstOrNull()?.productName}” because it carries the other board's bootloader. That is expected, and is what this update replaces.")
+            if (a.source == BoardSource.ANSWER) a.devices.firstOrNull()?.let { d ->
+                if (d.nrfState == BootState.BOOTLOADER) Body("The board calls itself “${d.productName}” because it carries the other board's bootloader. That is expected, and is what this update replaces.")
+                else Body("The board calls itself “${d.productName}”. That is the name of the firmware on it, which may have been made for the other board.")
+            }
             Body("•  A bootloader for the wrong board, or a cable pulled at the wrong moment, can leave the board needing a debug probe to recover.")
             Body("•  Use a good cable, keep the board powered, and do not touch it until the app says it is done.")
             Body("•  The board's firmware is erased by this update, so flash firmware afterwards. Saved settings are normally kept.")
             Body("•  An OTAFIX bootloader then stays off USB. The app will ask you to double-tap RESET.")
         } else {
             if (a.source == BoardSource.FAMILY_ONLY && a.board!!.family == ChipFamily.ESP32) Body("The app checks the chip, not the board, so firmware for another board with the same chip would be written too.")
+            if (a.name?.isObserver == true && !a.erases) Body("Observer firmware arranges the board's storage in its own way. A board that ran other firmware can lose its settings and identity key, so save those first if you want them back.")
             if (a.erases) Note(
                 if (a.board!!.family == ChipFamily.ESP32) "Every setting, identity and contact on the board is lost."
                 else "Every setting, identity and contact on the chip is lost. The board goes off USB for about 20 seconds while it erases. A separate flash chip, where a few boards keep a companion's contacts, is not reached.",

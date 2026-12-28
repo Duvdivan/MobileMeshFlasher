@@ -20,6 +20,7 @@ import org.mobilemeshflasher.app.usb.Running
 import org.mobilemeshflasher.app.usb.UsbSerialLink
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.FlashException
+import org.mobilemeshflasher.core.GeoSpot
 import org.mobilemeshflasher.core.meshcore.ConfigField
 import org.mobilemeshflasher.core.meshcore.ConfigFile
 import org.mobilemeshflasher.core.meshcore.FieldKind
@@ -29,6 +30,7 @@ import org.mobilemeshflasher.core.meshcore.NodeInfo
 import org.mobilemeshflasher.core.meshcore.ObserverFields
 import org.mobilemeshflasher.core.meshcore.ObserverStatus
 import org.mobilemeshflasher.core.meshcore.PathHash
+import org.mobilemeshflasher.core.meshcore.PowerFields
 import org.mobilemeshflasher.core.meshcore.Reading
 import org.mobilemeshflasher.core.meshtastic.MeshtasticHardware
 import java.time.Instant
@@ -62,8 +64,15 @@ data class NodeState(
     /** The value a setting shows: what was typed, else what the node holds. */
     fun shown(field: ConfigField): String = edits[field.key] ?: held(field).orEmpty()
     fun held(field: ConfigField): String? = (readings[field.key] as? Reading.Value)?.value
-    /** The settings worth showing: those this firmware has, less the logins of brokers that want none. */
-    val shownFields: List<ConfigField> get() = fields.filter { f -> readings[f.key] != Reading.Unsupported && ObserverFields.matters(f.key) { edits[it] ?: (readings[it] as? Reading.Value)?.value } }
+    /** What the node adds about how the setting is working out at the moment. */
+    fun now(field: ConfigField): String? = (readings[field.key] as? Reading.Value)?.now
+    /** Where the node is set to be; null if it has been given no place. */
+    val place: GeoSpot? get() {
+        val (lat, lon) = listOf("lat", "lon").map { (edits[it] ?: (readings[it] as? Reading.Value)?.value)?.toDoubleOrNull() ?: return null }
+        return if (lat == 0.0 && lon == 0.0) null else GeoSpot.of(lat, lon)
+    }
+    /** The settings worth showing: those this firmware has, less the ones that do nothing as things are set. */
+    val shownFields: List<ConfigField> get() = fields.filter { f -> readings[f.key] != Reading.Unsupported && MeshCoreFields.matters(f.key) { edits[it] ?: (readings[it] as? Reading.Value)?.value } }
     val changes: List<Pair<ConfigField, String>> get() = NodeConfig.changesBetween(edits, readings, fields)
 }
 
@@ -74,6 +83,8 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(NodeState())
     val state: StateFlow<NodeState> = _state
     val log = LogBook(300)
+    /** The search for a key with a start the person chose. It needs no node. */
+    val keys = KeySearch(viewModelScope)
 
     private var link: UsbSerialLink? = null
     private var path: String? = null
@@ -132,6 +143,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Lets go of the board and forgets it, for when the screen is left. */
     fun release() {
+        keys.stop(); keys.forget()
         if (_state.value.busy) work?.cancel()
         closeLink()
         _state.update { NodeState() }
@@ -158,7 +170,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
             throw FlashException(when (running) {
                 is Running.Companion -> "This board is running MeshCore companion firmware (${listOfNotNull(running.info.board, running.info.version).joinToString(", ")}). Companions are set up from the MeshCore app; this screen is for repeaters, room servers and sensors."
                 is Running.Meshtastic -> "${MeshtasticHardware.describe(running.info)} Meshtastic nodes are set up from the Meshtastic app; this screen is for MeshCore repeaters, room servers and sensors."
-                else -> "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again."
+                else -> "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again. If its firmware saves power, its USB port may be asleep: press RESET and connect within two minutes."
             })
         }
         val node = NodeConfig(running.cli)
@@ -185,6 +197,12 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(edits = if (same && value == s.held(field).orEmpty()) s.edits - field.key else s.edits + (field.key to value))
     }
 
+    /** Puts the place picked on the map in the form. */
+    fun setPlace(spot: GeoSpot) {
+        MeshCoreFields.byKey("lat")?.let { edit(it, spot.latText) }
+        MeshCoreFields.byKey("lon")?.let { edit(it, spot.lonText) }
+    }
+
     fun undoEdits() = _state.update { it.copy(edits = emptyMap()) }
 
     fun write(restart: Boolean) {
@@ -204,8 +222,10 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         val done = results.filter { it.ok }.map { it.field.key }.toSet()
         _state.update { it.copy(edits = it.edits - done) }
         // "OK - slot 3 preset: meshrank (won't connect: 2-slot limit on this hardware)": accepted, but not the whole story
-        val remarks = results.filter { it.ok && it.field.key.endsWith(".preset") && '(' in it.message }
-        if (remarks.isNotEmpty()) _state.update { it.copy(notice = Notice("Written, but the node adds", remarks.joinToString("\n\n") { r -> "${r.field.label}, ${r.value}: ${r.message.substringAfter('(').removeSuffix(")")}." })) }
+        val remarks = results.filter { it.ok }.mapNotNull { r ->
+            if (r.field.key.endsWith(".preset") && '(' in r.message) "${r.field.label}, ${r.value}: ${r.message.substringAfter('(').removeSuffix(")")}." else PowerFields.remark(r.field.key, r.message)
+        }
+        if (remarks.isNotEmpty()) _state.update { it.copy(notice = Notice("Written. Worth knowing", remarks.joinToString("\n\n"))) }
         if (refused.isEmpty() && restart) { restartAndRead("Written. "); return }
         status("Reading them back…")
         val readings = node.readAll(_state.value.fields, ::progress)

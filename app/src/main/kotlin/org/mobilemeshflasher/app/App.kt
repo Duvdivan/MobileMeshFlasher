@@ -3,6 +3,9 @@ package org.mobilemeshflasher.app
 import android.app.Application
 import org.mobilemeshflasher.app.flash.Flasher
 import org.mobilemeshflasher.app.flash.LogBook
+import org.mobilemeshflasher.app.map.OpenStreetMap
+import org.mobilemeshflasher.app.online.Downloads
+import org.mobilemeshflasher.app.online.Web
 import org.mobilemeshflasher.app.usb.Foreground
 import org.mobilemeshflasher.app.usb.UsbAccess
 
@@ -12,6 +15,9 @@ class App : Application() {
         private set
     lateinit var flasher: Flasher
         private set
+    val web by lazy { Web(this) }
+    val downloads by lazy { Downloads(this, web) }
+    val map by lazy { OpenStreetMap(this, web) }
 
     override fun onCreate() {
         super.onCreate()

@@ -41,12 +41,14 @@ import org.mobilemeshflasher.app.node.NodeState
 import org.mobilemeshflasher.app.node.NodeViewModel
 import org.mobilemeshflasher.core.meshcore.ObserverFields
 import org.mobilemeshflasher.core.meshcore.ObserverStatus
+import org.mobilemeshflasher.core.meshcore.PowerFields
 import org.mobilemeshflasher.core.meshcore.Reading
+import org.mobilemeshflasher.core.meshcore.Role
 
 /** What the screen needs from outside: Android's file choosers and the clipboard. */
-class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val map: () -> Unit, val observer: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
 
-private val sectionIcons = mapOf("Identity and location" to Icon.Pin, "Radio" to Icon.Waves, ObserverFields.WIFI to Icon.Wifi, ObserverFields.REPORTS to Icon.Cloud, "Access" to Icon.Lock, "Routing" to Icon.Mesh, "Adverts" to Icon.Send, "Power" to Icon.Battery)
+private val sectionIcons = mapOf("Identity and location" to Icon.Pin, "Radio" to Icon.Waves, ObserverFields.WIFI to Icon.Wifi, ObserverFields.REPORTS to Icon.Cloud, "Access" to Icon.Lock, "Routing" to Icon.Mesh, "Adverts" to Icon.Send, PowerFields.SECTION to Icon.Battery)
 
 /** The settings of a MeshCore repeater, room server or sensor, built from what the node itself reports. */
 @Composable
@@ -72,7 +74,12 @@ fun NodeScreen(s: NodeState, vm: NodeViewModel, log: List<String>, act: NodeActi
                 s.observer?.let { ObserverCard(it, s.readings[ObserverFields.PROBE] == Reading.Value(""), s.busy, vm::checkObserver) }
                 Actions(s, vm, act, { restarting = true }, { keys = true })
                 Form(s, vm, act)
-            } else if (!s.busy) Welcome(vm, act)
+                if (s.observer == null && (s.info?.role == Role.REPEATER || s.info?.role == Role.ROOM_SERVER)) {
+                    val wifi = s.info.bootloader == null                           // only nRF52 boards, which have no Wi-Fi, report one
+                    ObserverInvite("An observer also reports what it hears to MQTT brokers over Wi-Fi. This node's firmware cannot. " +
+                        if (wifi) "With observer firmware on it, its Wi-Fi and broker settings appear on this screen." else "It takes observer firmware and a board with Wi-Fi, which means an ESP32 one.", act.observer.takeIf { wifi })
+                }
+            } else if (!s.busy) Welcome(vm, act) { keys = true }
             if (log.isNotEmpty()) LogFold(log, act)
             if (changes.isEmpty()) Spacer(Modifier.navigationBarsPadding())
         }
@@ -85,7 +92,7 @@ fun NodeScreen(s: NodeState, vm: NodeViewModel, log: List<String>, act: NodeActi
     }
 
     if (writing) ReviewChanges(s, changes, { restart -> writing = false; vm.write(restart) }, { writing = false })
-    if (keys) IdentityKeys(vm, { keys = false })
+    if (keys) IdentityKeys(vm, act, s.connected) { keys = false }
     if (restarting) Sheet("Restart the node?", { restarting = false }, Icon.Power,
         buttons = { SideButton("Cancel", Modifier.weight(1f)) { restarting = false }; MainButton("Restart", Modifier.weight(1f)) { restarting = false; vm.restart() } }) {
         Body(if (changes.isEmpty()) "It is off the air for a few seconds, and is then read again." else "It is off the air for a few seconds, and is then read again. Your ${changes.size} unwritten change${if (changes.size == 1) " stays" else "s stay"} in the form.")
@@ -114,17 +121,21 @@ private fun Status(s: NodeState) {
 }
 
 @Composable
-private fun Welcome(vm: NodeViewModel, act: NodeActions) {
+private fun Welcome(vm: NodeViewModel, act: NodeActions, onKeys: () -> Unit) {
     Panel {
         Badge(Icon.Sliders, Ink.Blue, 52.dp)
         Text("Connect to a node", Modifier.padding(top = 14.dp).semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
         Body("Plug in a board running MeshCore repeater, room server or sensor firmware. Its settings are read over the cable, and nothing changes until you say so.", Ink.Muted, Modifier.padding(top = 6.dp))
         MainButton("Connect", Modifier.fillMaxWidth().padding(top = 18.dp).tag("connect"), Icon.Plug, onClick = vm::connect)
     }
+    ObserverInvite("An observer is a repeater or room server that also reports what it hears to MQTT brokers over Wi-Fi. Flash observer firmware on an ESP32 board, then connect here: its Wi-Fi and brokers are among its settings.", act.observer)
     Panel {
         Text("Not one of those?", color = Ink.White, style = MaterialTheme.typography.titleSmall)
         Body("Companion radios are set up from the MeshCore app, and Meshtastic nodes from the Meshtastic app.", Ink.Muted, Modifier.padding(top = 4.dp))
         LinkButton("Open the console instead", image = Icon.Terminal, onClick = act.console)
+        Text("Want a key that starts with something of yours?", Modifier.padding(top = 10.dp), color = Ink.White, style = MaterialTheme.typography.titleSmall)
+        Body("A public key such as C0FFEE… can be made here without a node, to use later or in a companion.", Ink.Muted, Modifier.padding(top = 4.dp))
+        LinkButton("Make a key", image = Icon.Key, onClick = onKeys)
     }
 }
 
@@ -194,9 +205,15 @@ private fun ColumnScope.Form(s: NodeState, vm: NodeViewModel, act: NodeActions) 
         var open by rememberSaveable(section) { mutableStateOf(section in setOf("Identity and location", "Radio", "Access", ObserverFields.WIFI, ObserverFields.REPORTS)) }
         val changed = fields.count { f -> s.changes.any { it.first === f } }
         Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-            Fold(section, open, { open = !open }, image = sectionIcons[section], badge = if (changed > 0) { { Tag("$changed changed", Ink.Blue, true) } } else null) {
+            Fold(section, open, { open = !open }, about = if (section == PowerFields.SECTION && !open) powerSummary(s) else null, image = sectionIcons[section], badge = if (changed > 0) { { Tag("$changed changed", Ink.Blue, true) } } else null) {
                 Column(Modifier.padding(top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(16.dp)) {
-                    for (f in fields) if (f.key == "radio") RadioField(s, f, vm, act.presets) else SettingField(s, f, vm)
+                    for (f in fields) when (f.key) {
+                        "radio" -> RadioField(s, f, vm, act.presets)
+                        PowerFields.RECEIVER -> ReceiverField(s, f, vm)
+                        PowerFields.BATTERY -> BatteryField(s, f, vm)
+                        "lon" -> { SettingField(s, f, vm); SideButton("Pick it on a map", Modifier.fillMaxWidth().tag("pickOnMap"), Icon.Pin, !s.busy, onClick = act.map) }
+                        else -> SettingField(s, f, vm)
+                    }
                 }
             }
         }

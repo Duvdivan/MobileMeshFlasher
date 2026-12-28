@@ -15,7 +15,8 @@ class NodeInfo(
 
 /** One setting as last read from the node. */
 sealed class Reading {
-    data class Value(val value: String) : Reading()
+    /** [now] is what the node adds about how the setting is working out at the moment. */
+    data class Value(val value: String, val now: String? = null) : Reading()
     /** This firmware does not have the setting. */
     object Unsupported : Reading()
     /** The node will not reveal it (passwords), or did not answer. */
@@ -27,6 +28,8 @@ class WriteResult(val field: ConfigField, val value: String, val ok: Boolean, va
 
 /** Reads and writes a node's settings through its command line. */
 class NodeConfig(private val cli: MeshCli) {
+    private var role: Role? = null
+
     private fun text(command: String): String? = (cli.send(command) as? MeshCli.Reply.Text)?.text
 
     private fun value(key: String): String? = (cli.get(key) as? MeshCli.Setting.Value)?.value
@@ -40,11 +43,16 @@ class NodeConfig(private val cli: MeshCli) {
             "repeater" in roleText -> Role.REPEATER
             else -> null
         }
+        this.role = role
         return NodeInfo(text("ver"), text("board"), role, roleText, value("public.key"), value("bootloader.ver"))
     }
 
     fun read(field: ConfigField): Reading {
         val command = field.readCommand ?: return Reading.Unknown
+        field.readAnswer?.let { understand ->
+            val answer = text(command) ?: return Reading.Unknown
+            return if (unsupported(answer) || answer.startsWith("??") || "not found" in answer) Reading.Unsupported else understand(answer.removePrefix("> "))
+        }
         if (command.startsWith("get ")) {
             return when (val r = cli.get(command.removePrefix("get "))) {
                 is MeshCli.Setting.Value -> Reading.Value(field.normalise(r.value))
@@ -71,6 +79,9 @@ class NodeConfig(private val cli: MeshCli) {
             out[f.key] = if (ObserverFields.matters(f.key) { (out[it] as? Reading.Value)?.value } || f.key.endsWith(".preset")) read(f) else Reading.Unknown
             progress((i + 1) * 100 / fields.size)
         }
+        // MeshCore's own room servers and sensors keep this setting but do nothing with it; in the PowerSaving builds they do
+        val sleeps = role == null || role == Role.REPEATER || listOf(PowerFields.RECEIVER, PowerFields.REBOOT).any { out[it] is Reading.Value }
+        if (!sleeps && PowerFields.MCU in out) out[PowerFields.MCU] = Reading.Unsupported
         return out
     }
 
@@ -108,7 +119,7 @@ class NodeConfig(private val cli: MeshCli) {
         fun changesBetween(wanted: Map<String, String>, current: Map<String, Reading>, fields: List<ConfigField>): List<Pair<ConfigField, String>> =
             fields.mapNotNull { f ->
             val raw = wanted[f.key] ?: return@mapNotNull null
-            if (!ObserverFields.matters(f.key) { wanted[it] ?: (current[it] as? Reading.Value)?.value }) return@mapNotNull null
+            if (!MeshCoreFields.matters(f.key) { wanted[it] ?: (current[it] as? Reading.Value)?.value }) return@mapNotNull null
             val value = f.normalise(raw)
             when (val now = current[f.key]) {
                 Reading.Unsupported -> null
@@ -144,7 +155,7 @@ class NodeConfig(private val cli: MeshCli) {
     private fun accepted(answer: String): Boolean {
         val a = answer.lowercase()
         if (a.startsWith("err") || "unknown" in a || "invalid" in a || a.startsWith("??")) return false
-        return a.startsWith("ok") || a.startsWith("password now") || a.startsWith("on") || a.startsWith("off") || a.startsWith(">")
+        return a.startsWith("ok") || a.startsWith("password now") || a.startsWith("reboot.interval disabled") || a.startsWith("on") || a.startsWith("off") || a.startsWith(">")
     }
 
     /**
