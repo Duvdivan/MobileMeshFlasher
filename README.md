@@ -5,6 +5,9 @@ Flash and set up mesh radios over USB with an Android phone. No computer require
 For [MeshCore](https://meshcore.io) and [Meshtastic](https://meshtastic.org) firmware, on ESP32, nRF52 and
 Raspberry Pi Pico boards.
 
+> This page describes version 2.0, which has not been released yet, nor tried on real boards. The latest release,
+> 1.0.1, is older and looks different.
+
 <p>
 <img src="docs/images/main.jpg" width="24%" alt="The main screen, with a Heltec V3 plugged in and a repeater file loaded">
 <img src="docs/images/flashing.jpg" width="24%" alt="A flash under way: a network of radios lighting up from left to right, with the steps listed below">
