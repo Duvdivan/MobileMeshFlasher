@@ -64,7 +64,7 @@ def firmware_that_ignores_the_request(t):
     b = rak(t, ignores_touch=True, app_name="My own build", ids=(0x1667, 0x0029, 0x002A), vid=0x2886).plug(); t.watch.until("My own build")
     t.load(SMALL, "firmware.zip", "firmware.zip")
     text, _ = f.flash(t.watch, 60, expect="It did not work")
-    check("Double-tap its RESET" in text and "nothing was written" in text, "it says how to do it by hand")
+    check("Double-tap its RESET" in text and "nothing was written" in text, "it says how to do it by hand: " + text)
 
 
 def a_lost_answer(t):

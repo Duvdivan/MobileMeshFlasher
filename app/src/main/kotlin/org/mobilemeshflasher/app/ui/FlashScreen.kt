@@ -60,10 +60,11 @@ import org.mobilemeshflasher.app.R
 import org.mobilemeshflasher.app.flash.BundleState
 import org.mobilemeshflasher.app.flash.Reading
 import org.mobilemeshflasher.core.Assessment
+import org.mobilemeshflasher.core.Board
 
 /** Where the main screen can lead. */
 class FlashScreenActions(
-    val settings: () -> Unit, val console: () -> Unit, val identify: () -> Unit, val chooseBoard: () -> Unit, val forgetBoard: () -> Unit, val look: () -> Unit,
+    val settings: () -> Unit, val console: () -> Unit, val identify: () -> Unit, val chooseBoard: () -> Unit, val confirmBoard: (Board) -> Unit, val forgetBoard: () -> Unit, val look: () -> Unit,
     val risk: () -> Unit, val repo: () -> Unit, val flash: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, val online: (Boolean) -> Unit, val firmware: FirmwareActions,
 )
 
@@ -80,7 +81,7 @@ fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: Lis
                     Tool("Node settings", Icon.Sliders, Modifier.weight(1f), act.settings)
                     Tool("Console", Icon.Terminal, Modifier.weight(1f), act.console)
                 }
-                BoardCard(a, act.identify, act.chooseBoard, act.forgetBoard, act.look)
+                BoardCard(a, act.identify, act.chooseBoard, act.confirmBoard, act.forgetBoard, act.look)
                 FirmwareCard(a, reading, bundle, act.firmware)
                 LogPanel(log, act.copyLog, act.shareLog)
                 Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {

@@ -5,9 +5,9 @@ Flash and set up mesh radios over USB with an Android phone. No computer require
 For [MeshCore](https://meshcore.io) and [Meshtastic](https://meshtastic.org) firmware, on ESP32, nRF52 and
 Raspberry Pi Pico boards.
 
-> This page describes version 2.1, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases).
-> Its flashing has run on a few real boards; what is new in 2.1 has only run on simulated ones. The latest full
-> release, 1.0.1, is older and looks different.
+> This page describes version 2.2, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases).
+> Flashing has run on a few real boards, and setting up an observer on one; the rest of what is new since 2.0 has only run
+> on simulated ones. The latest full release, 1.0.1, is older and looks different.
 
 <p>
 <img src="docs/images/main.jpg" width="24%" alt="The main screen, with a Heltec V3 plugged in and a repeater file loaded">
@@ -29,7 +29,8 @@ Raspberry Pi Pico boards.
 - **Start fresh** with a complete erase, on ESP32 and nRF52 alike.
 - **Update nRF52 bootloaders** over the cable.
 - **Set up MeshCore repeaters, room servers and sensors**: every setting in one form, saved to a file to load onto the next one.
-- **Set up observers** too: their Wi-Fi, region code and brokers, and whether the reports are getting out.
+- **Set up observers** too: their Wi-Fi, region code and brokers, whether the reports are getting out, and if not, why.
+- **Have a Meshtastic node report to a map**: its Wi-Fi, the MQTT server, and which channels it passes on.
 - **Tune power saving** on EasySkyMesh builds: receiver and GPS sleep, the receive amplifier, a low-battery cutoff.
 - **Pick a node's place on a map**, and **make a key that starts as you like**, such as `C0FFEE…`.
 - **Find out which board you have**, when USB does not say.
@@ -82,10 +83,12 @@ and the other way round.
 2. **Choose the firmware.** Tap *Download the latest*, pick a file from the phone, or open a download with the app.
 3. **Flash.** The app shows each step and checks the result. You can turn the screen off or use another app
    meanwhile, and be told when it is done; just leave the cable alone.
-4. **Set it up.** For a MeshCore repeater, room server or sensor, tap *Set up this node*. Companions are set
-   up from the MeshCore app, and Meshtastic nodes from the Meshtastic app.
+4. **Set it up.** For a MeshCore repeater, room server or sensor, tap *Set up this node*. On a new one the app asks
+   for your region's radio preset and a longer path hash, and marks the admin password until you have set one.
+   Companions are set up from the MeshCore app, and Meshtastic nodes from the Meshtastic app; what this app can do for
+   a Meshtastic node is have it report to a map.
 
-**For an observer**, take the *Observer* firmware under *Download the latest*. After flashing, *Set up this node*
+**For an observer**, take *MeshCore*, *Observer* under *Download the latest*. After flashing, *Set up this node*
 shows its Wi-Fi, region code and brokers.
 
 ### If the board does not show up
@@ -136,7 +139,7 @@ when you ask for it. A file from any of them can also be downloaded in a browser
 | [MeshCore's flasher](https://flasher.meshcore.io) | official firmware: pick board and role, then use its Download button |
 | [MeshCore releases](https://github.com/meshcore-dev/MeshCore/releases) | every release, as separate files |
 | [Meshtastic releases](https://github.com/meshtastic/firmware/releases) | official firmware: give the app the zip for your board's chip |
-| [MeshCore observers](https://observer.gessaman.com) | community repeaters and room servers that also report to MQTT brokers over Wi-Fi |
+| [MeshCore observers](https://observer.gessaman.com) | community repeaters and room servers that also report to MQTT brokers over Wi-Fi, by [agessaman](https://github.com/agessaman/MeshCore) |
 | [EasySkyMesh](https://easyskymesh.com) | community low-power builds of MeshCore |
 | [ZephCore](https://github.com/liquidraver/ZephCore/releases) | community port of MeshCore to Zephyr; settings do not carry over |
 | [OTAFIX bootloaders](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX/releases) | nRF52 bootloader updates |

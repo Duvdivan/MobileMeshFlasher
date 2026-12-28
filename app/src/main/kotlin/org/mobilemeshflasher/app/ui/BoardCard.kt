@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import org.mobilemeshflasher.core.Assessment
+import org.mobilemeshflasher.core.Board
 import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.BootState
@@ -35,7 +36,7 @@ import org.mobilemeshflasher.core.Lookalikes
 /** Step 1: what is on the cable, and what the app takes it to be. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoardCard(a: Assessment, onIdentify: () -> Unit, onChoose: () -> Unit, onForget: () -> Unit, onLook: () -> Unit) {
+fun BoardCard(a: Assessment, onIdentify: () -> Unit, onChoose: () -> Unit, onConfirm: (Board) -> Unit, onForget: () -> Unit, onLook: () -> Unit) {
     val device = a.devices.firstOrNull() ?: a.setup.cable.firstOrNull()
     val present = device != null
     Panel(border = if (present && a.devices.isNotEmpty()) Ink.Green.copy(alpha = 0.35f) else Ink.Line) {
@@ -57,7 +58,7 @@ fun BoardCard(a: Assessment, onIdentify: () -> Unit, onChoose: () -> Unit, onFor
                 if (state == BootState.BOOTLOADER) Tag("In its bootloader", Ink.Blue, true)
                 if (state == BootState.FIRMWARE) Tag("Running firmware")
                 when (a.source) {
-                    BoardSource.CHOICE -> Tag(if (a.setup.choice?.fromGuide == true) "From the guide" else "You chose this", Ink.Blue, true)
+                    BoardSource.CHOICE -> Tag(when { a.setup.choice?.fromGuide == true -> "From the guide"; a.setup.choice?.fromFirmware == true -> "You confirmed this"; else -> "You chose this" }, Ink.Blue, true)
                     BoardSource.ANSWER -> when (a.setup.answer?.by) {
                         Lookalikes.By.BOOTLOADER -> Tag("Known from its bootloader", Ink.Green, true)
                         Lookalikes.By.MEMORY -> Tag("You confirmed this before", Ink.Blue, true)
@@ -69,6 +70,9 @@ fun BoardCard(a: Assessment, onIdentify: () -> Unit, onChoose: () -> Unit, onFor
             }
             explain(a)?.let { Body(it, Ink.Muted, Modifier.padding(top = if (a.source == BoardSource.FAMILY_ONLY && state == null) 0.dp else 10.dp)) }
         }
+        // the firmware on the board has named it: that is worth a tap, but not taken for granted
+        val said = a.setup.said?.takeIf { present && a.source == BoardSource.FAMILY_ONLY && it.boards.size == 1 }
+        if (said != null) SideButton("It is a ${said.boards.single().label}", Modifier.fillMaxWidth().padding(top = 10.dp).tag("confirmBoard"), Icon.Check, tint = Ink.Green) { onConfirm(said.boards.single()) }
         Spacer(Modifier.height(10.dp))
         val settled = a.source == BoardSource.USB_NAME || a.source == BoardSource.ANSWER
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -96,6 +100,7 @@ private fun explain(a: Assessment): String? = when {
         "The RAK4631 name above comes from the firmware that is on it now, not from the board."
     a.source == BoardSource.BOOTLOADER_FILE -> "The bootloader file you chose is for: ${a.board!!.label}."
     a.source != BoardSource.FAMILY_ONLY -> null
+    a.setup.said != null -> "The firmware on it was built for “${a.setup.said!!.words}”. If that is your board, confirm it."
     a.board === Boards.otherEsp32 -> "USB does not say which ESP32 board this is. Check that your file is for your exact board; the chip and flash size are checked for you."
     a.board === Boards.otherNrf52 -> "This model is not in the app's list. Update packages (.zip) work as they are. To use a .uf2 or the erase option, pick the board from the list."
     a.board === Boards.anyPico -> "A Pico is flashed through its USB drive, which says which chip it has."

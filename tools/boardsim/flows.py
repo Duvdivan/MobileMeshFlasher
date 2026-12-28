@@ -149,4 +149,6 @@ def flash(watch, timeout=60, expect="Done", erase=False, during=None):
     if during: during()
     text = watch.until(r"(^|\n)(Done|It did not work|Sent, but not confirmed)\n", timeout)
     assert re.search(rf"(^|\n){expect}\n", text), f"expected {expect!r}:\n{text}"
-    return text, time.time() - start
+    took = time.time() - start
+    p.still()                                                  # the buttons come a moment after the words
+    return p.words(), took

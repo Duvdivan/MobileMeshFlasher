@@ -9,12 +9,15 @@ of the project's protocol definition, not by this project's code:
                                (the build name among them), its settings, and "complete"
   meshtastic_reply_old.bin     the same from firmware too old to send a build name or metadata, and which
                                lists another node after itself
+  meshtastic_reply_settings.bin  a node's settings in full, with fields in them that the app does not know
+  meshtastic_set_reporting.bin   the admin messages that set such a node up to report to a server and be on the map
+  meshtastic_connection.bin      a node's answer about its own connection, among other traffic
   meshtastic_hw_models.txt     every hardware model's name and number, as the library's protocol copy has them
 
 Run with a Python that has the library installed:  python tools/make_meshtastic_goldens.py
 """
 import os
-from meshtastic.protobuf import mesh_pb2, channel_pb2
+from meshtastic.protobuf import admin_pb2, channel_pb2, config_pb2, connection_status_pb2, mesh_pb2, module_config_pb2, portnums_pb2
 from meshtastic.stream_interface import START1, START2
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "test", "resources", "golden")
@@ -69,6 +72,45 @@ old += from_radio(node_info=node(0x0BADCAFE, "Old Beam", TBEAM))
 old += from_radio(node_info=node(0x12345678, "Somebody Else", RAK4631))
 old += from_radio(config_complete_id=NONCE)
 save("meshtastic_reply_old.bin", old)
+
+# A node's settings, and what it takes to have it report. Everything set here that the app has no name for (the time
+# server, the fixed address, how exact the place on the map is, a channel's own settings) has to come through a change.
+ME = 0xA1B2C3D4
+network = config_pb2.Config.NetworkConfig(wifi_enabled=False, wifi_ssid="Old net", wifi_psk="old secret", ntp_server="ntp.example.org", address_mode=1, rsyslog_server="log.example.org",
+                                          ipv4_config=config_pb2.Config.NetworkConfig.IpV4Config(ip=0x1701A8C0, gateway=0x0101A8C0, subnet=0x00FFFFFF, dns=0x0101A8C0))
+mqtt = module_config_pb2.ModuleConfig.MQTTConfig(enabled=False, address="mqtt.meshtastic.org", username="meshdev", password="large4cats", encryption_enabled=True, root="msh/US",
+                                                 map_report_settings=module_config_pb2.ModuleConfig.MapReportSettings(publish_interval_secs=7200, position_precision=13))
+channels = [channel_pb2.Channel(index=0, role=1, settings=channel_pb2.ChannelSettings(psk=b"\x01", module_settings=channel_pb2.ModuleSettings(position_precision=13))),
+            channel_pb2.Channel(index=1, role=2, settings=channel_pb2.ChannelSettings(psk=bytes(range(32)), name="hills", id=77, downlink_enabled=True)),
+            channel_pb2.Channel(index=2, role=0)]
+settings = log
+settings += from_radio(my_info=mesh_pb2.MyNodeInfo(my_node_num=ME, pio_env="heltec-v3"))
+settings += from_radio(node_info=node(ME, "Test Node One", HELTEC_V3))
+settings += from_radio(metadata=mesh_pb2.DeviceMetadata(firmware_version="2.7.26.abc1234", hasWifi=True, hasBluetooth=True, hw_model=HELTEC_V3))
+for c in channels: settings += from_radio(channel=c)
+settings += from_radio(config=config_pb2.Config(lora=config_pb2.Config.LoRaConfig(use_preset=True, region=1, hop_limit=3, tx_enabled=True)))
+settings += from_radio(config=config_pb2.Config(network=network))
+settings += from_radio(config=config_pb2.Config(security=config_pb2.Config.SecurityConfig(serial_enabled=True)))
+settings += from_radio(moduleConfig=module_config_pb2.ModuleConfig(mqtt=mqtt))
+settings += from_radio(moduleConfig=module_config_pb2.ModuleConfig(telemetry=module_config_pb2.ModuleConfig.TelemetryConfig(device_update_interval=900)))
+settings += from_radio(config_complete_id=NONCE)
+save("meshtastic_reply_settings.bin", settings)
+
+network.wifi_enabled, network.wifi_ssid, network.wifi_psk = True, "Barn", "correct horse"
+mqtt.enabled, mqtt.address, mqtt.username, mqtt.password, mqtt.root, mqtt.map_reporting_enabled = True, "mqtt.example.org", "hill", "s3cret", "msh/US/CO", True
+mqtt.map_report_settings.should_report_location = True
+channels[0].settings.uplink_enabled = True
+admin = [admin_pb2.AdminMessage(begin_edit_settings=True), admin_pb2.AdminMessage(set_config=config_pb2.Config(network=network)),
+         admin_pb2.AdminMessage(set_module_config=module_config_pb2.ModuleConfig(mqtt=mqtt)), admin_pb2.AdminMessage(set_channel=channels[0]), admin_pb2.AdminMessage(commit_edit_settings=True)]
+save("meshtastic_set_reporting.bin", b"".join(frame(mesh_pb2.ToRadio(packet=mesh_pb2.MeshPacket(to=ME, id=1001 + i, want_ack=True,
+     decoded=mesh_pb2.Data(portnum=portnums_pb2.PortNum.ADMIN_APP, payload=a.SerializeToString())))) for i, a in enumerate(admin)))
+
+said = connection_status_pb2.DeviceConnectionStatus(wifi=connection_status_pb2.WifiConnectionStatus(ssid="Barn", rssi=-61,
+       status=connection_status_pb2.NetworkConnectionStatus(ip_address=0x1701A8C0, is_connected=True, is_mqtt_connected=True)))
+answer = mesh_pb2.MeshPacket(to=ME, id=5, decoded=mesh_pb2.Data(portnum=portnums_pb2.PortNum.ADMIN_APP, request_id=1001, payload=admin_pb2.AdminMessage(get_device_connection_status_response=said, session_passkey=b"12345678").SerializeToString()))
+setattr(answer, "from", ME)
+chat = mesh_pb2.MeshPacket(to=0xFFFFFFFF, id=4, decoded=mesh_pb2.Data(portnum=portnums_pb2.PortNum.TEXT_MESSAGE_APP, payload=b"hello"))
+save("meshtastic_connection.bin", from_radio(queueStatus=mesh_pb2.QueueStatus(free=15, maxlen=16, mesh_packet_id=1001)) + from_radio(packet=chat) + from_radio(packet=answer))
 
 # The hardware model numbers as the protocol defines them, to check the device list's numbers against.
 models = "".join(f"{name}={number}\n" for name, number in sorted(mesh_pb2.HardwareModel.items(), key=lambda kv: kv[1]))

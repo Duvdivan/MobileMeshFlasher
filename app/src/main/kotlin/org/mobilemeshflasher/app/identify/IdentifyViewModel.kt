@@ -23,7 +23,7 @@ import org.mobilemeshflasher.core.meshcore.MeshCli
 import org.mobilemeshflasher.core.meshtastic.MeshtasticHardware
 
 /** What the firmware on the board said it is. */
-class FirmwareAnswer(val text: String, /** The boards it names, when its words match any. */ val boards: List<Board>)
+class FirmwareAnswer(val text: String, /** Its own word for the board. */ val name: String?, /** The boards it names, when its words match any. */ val boards: List<Board>)
 
 data class IdentifyState(
     val busy: String? = null,
@@ -117,10 +117,11 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
                     meshCore("MeshCore", board, version)
                 }
                 is Running.Companion -> meshCore("MeshCore companion firmware", running.info.board, running.info.version)
-                is Running.Meshtastic -> FirmwareAnswer(MeshtasticHardware.describe(running.info), MeshtasticHardware.find(running.info).boards)
+                is Running.Meshtastic -> MeshtasticHardware.find(running.info).boards.let { FirmwareAnswer(MeshtasticHardware.describe(running.info), it.firstOrNull()?.label, it) }
                 Running.Silent -> null
             }
         }
+        if (said != null) flasher.boardSaid(said.name, said.boards)
         _state.update {
             if (said != null) it.copy(firmware = said)
             else it.copy(firmware = null, trouble = "The firmware did not answer. MeshCore companions built for Bluetooth or Wi-Fi do not listen on USB, and a board that has only just restarted needs a few seconds: try once more.")
@@ -128,6 +129,6 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun meshCore(what: String, board: String?, version: String?) = FirmwareAnswer(
-        "The board is running $what${version?.let { " $it" } ?: ""}, built for “${board ?: "an unnamed board"}”.", Boards.named(board),
+        "The board is running $what${version?.let { " $it" } ?: ""}, built for “${board ?: "an unnamed board"}”.", board, Boards.named(board),
     )
 }

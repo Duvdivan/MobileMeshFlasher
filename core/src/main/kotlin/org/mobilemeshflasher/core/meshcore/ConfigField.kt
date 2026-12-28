@@ -31,6 +31,8 @@ class ConfigField(
     private val meanings: Map<String, String> = emptyMap(),
     /** True for a choice that also takes values outside its list. */
     private val open: Boolean = false,
+    /** Says where the node is, or who runs it: kept out of the log, which people pass on when they ask for help. */
+    val personal: Boolean = false,
     /** Makes sense of what [readCommand] was answered with, for a setting whose answer is not simply its value. */
     val readAnswer: ((String) -> Reading)? = null,
     /** Words for a value that [meanings] does not have. */
@@ -42,6 +44,9 @@ class ConfigField(
 
     /** A value of this setting in words. */
     fun inWords(value: String): String = meanings[value] ?: inWordsElse?.invoke(value) ?: if (kind == FieldKind.CHOICE) value.replaceFirstChar { it.uppercase() } else value
+
+    /** A value of this setting as it may stand in the log. */
+    fun forLog(value: String): String = when { kind == FieldKind.SECRET -> "(hidden)"; personal && value.isNotEmpty() -> "(left out of the log)"; else -> "“${inWords(value)}”" }
 
     /** The space after the name stays even when [value] is blank: without it the node does not know the command. */
     fun writeCommand(value: String): String = writePrefix + value
@@ -77,7 +82,9 @@ object MeshCoreFields {
         if (parts.size != 4) return value.trim()
         fun number(s: String, decimals: Int): String {
             val d = s.toDoubleOrNull() ?: return s
-            return "%.${decimals}f".format(java.util.Locale.US, d).trimEnd('0').trimEnd('.')
+            val text = "%.${decimals}f".format(java.util.Locale.US, d)
+            // only zeros after the point say nothing: a spreading factor of 10 is not 1
+            return if ('.' in text) text.trimEnd('0').trimEnd('.') else text
         }
         return listOf(number(parts[0], 3), number(parts[1], 2), number(parts[2], 0), number(parts[3], 0)).joinToString(",")
     }
@@ -121,9 +128,9 @@ object MeshCoreFields {
     val all: List<ConfigField> = listOf(
         ConfigField("name", "Node name", IDENTITY, hint = "up to 23 bytes with a location, 31 without",
             check = maxBytes(31, "The node name")),
-        ConfigField("lat", "Latitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -90.0, max = 90.0, normalise = ::number),
-        ConfigField("lon", "Longitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -180.0, max = 180.0, normalise = ::number),
-        ConfigField("owner.info", "Owner info", IDENTITY, hint = "use | for a new line"),
+        ConfigField("lat", "Latitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -90.0, max = 90.0, normalise = ::number, personal = true),
+        ConfigField("lon", "Longitude (decimal degrees)", IDENTITY, FieldKind.NUMBER, min = -180.0, max = 180.0, normalise = ::number, personal = true),
+        ConfigField("owner.info", "Owner info", IDENTITY, hint = "use | for a new line", personal = true),
 
         ConfigField("radio", "Radio: MHz, kHz, SF, CR", RADIO, hint = "e.g. 910.525,62.5,7,5", rebootToApply = true,
             normalise = ::normaliseRadio, check = ::checkRadio),

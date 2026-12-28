@@ -59,7 +59,13 @@ def ask(command):
     raise RuntimeError("UiServer is not answering: run build_ui_server.sh")
 
 
-def screen(): return [Node(l) for l in ask("dump") if l[0].isdigit()]
+def screen():
+    """Everything on the screen. On a computer busy with other work Android can fail to say; that is not an empty screen, so it is asked again."""
+    end = time.time() + 15
+    while True:
+        nodes = [Node(l) for l in ask("dump") if l[0].isdigit()]
+        if nodes or time.time() > end: return nodes
+        time.sleep(0.3)
 
 
 def words(nodes=None): return "\n".join(t for n in (screen() if nodes is None else nodes) for t in (n.text, n.desc) if t)
@@ -100,7 +106,7 @@ def swipe(up=900, x=540, start=1650, ms=220): ask(f"swipe {x} {start} {x} {start
 
 def _in_reach(n, look):
     """Scrolls a little further if [n] only just shows at the bottom edge. What does not move is a bar that belongs there."""
-    if n.middle[1] < 2240: return n
+    if n.middle[1] < 1980 or n.height > 60 and n.middle[1] < 2060: return n              # lower down, a page's own bar can cover most of it
     swipe(500)
     return look() or n
 
@@ -136,7 +142,7 @@ def press(tag, wait=20, scroll=False):
         if n:
             settled = by(tag)
             if settled and settled.box == n.box:
-                if scroll: n = _in_reach(n, lambda: by(tag))
+                if scroll: _in_reach(n, lambda: by(tag)); still(3); n = by(tag) or n              # a page can go on sliding for a while
                 tap_at(*n.middle); time.sleep(0.25); return n
         if time.time() > end: raise AssertionError(f"nothing on screen is marked {tag!r}. On screen:\n{words(nodes)}")
         if scroll and not n: swipe()

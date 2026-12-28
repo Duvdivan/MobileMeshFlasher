@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,6 +158,16 @@ fun LinkButton(text: String, modifier: Modifier = Modifier, image: ImageVector? 
     TextButton(onClick, modifier.heightIn(min = 46.dp), enabled, buttonShape, contentPadding = PaddingValues(horizontal = 10.dp)) {
         if (image != null) { M3Icon(image, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+
+/** A choice between a few things that divide the whole page. */
+@Composable
+fun <T> Tabs(options: List<T>, value: T, label: (T) -> String, modifier: Modifier = Modifier, tag: (T) -> String, onPick: (T) -> Unit) =
+    Row(modifier.fillMaxWidth().clip(buttonShape).background(Ink.Card).border(1.dp, Ink.LineStrong, buttonShape).padding(4.dp), Arrangement.spacedBy(4.dp)) {
+        for (o in options) Box(
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (o == value) Ink.Blue else Color.Transparent).selectable(o == value, role = Role.Tab) { onPick(o) }.tag(tag(o)).heightIn(min = 44.dp).padding(horizontal = 6.dp),
+            Alignment.Center,
+        ) { Text(label(o), color = if (o == value) Ink.Bottom else Ink.Text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 
 /** A setting that is on or off, with a line saying what that means. The whole row can be tapped. */

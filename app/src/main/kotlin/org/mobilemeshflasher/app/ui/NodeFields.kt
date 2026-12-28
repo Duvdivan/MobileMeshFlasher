@@ -25,6 +25,7 @@ import org.mobilemeshflasher.app.node.NodeViewModel
 import org.mobilemeshflasher.core.meshcore.ConfigField
 import org.mobilemeshflasher.core.meshcore.FieldKind
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
+import org.mobilemeshflasher.core.meshcore.NewNode
 import org.mobilemeshflasher.core.meshcore.NodeConfig
 import org.mobilemeshflasher.core.meshcore.PathHash
 
@@ -110,6 +111,7 @@ fun ReviewChanges(s: NodeState, changes: List<Pair<ConfigField, String>>, onWrit
                 Body(if (value.isEmpty()) "cleared" else f.inWords(value), Ink.White)
             }
         }
+        if (s.firstPassword && changes.none { it.first.key == NewNode.PASSWORD }) Small("The admin password is still the one every new node starts with.", Ink.Amber)
         ToggleRow("Restart the node afterwards", if (changes.any { it.first.rebootToApply }) "Something you changed needs it" else "Not needed for these changes", restart) { restart = it }
     }
 }

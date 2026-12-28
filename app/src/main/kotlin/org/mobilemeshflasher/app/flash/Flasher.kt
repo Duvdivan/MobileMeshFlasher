@@ -29,7 +29,9 @@ import org.mobilemeshflasher.app.online.Downloads
 import org.mobilemeshflasher.app.usb.Foreground
 import org.mobilemeshflasher.app.usb.UsbAccess
 import org.mobilemeshflasher.core.Assessment
+import org.mobilemeshflasher.core.Board
 import org.mobilemeshflasher.core.BoardChoice
+import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.DriveInfo
@@ -39,6 +41,7 @@ import org.mobilemeshflasher.core.FlashOptions
 import org.mobilemeshflasher.core.FlashSetup
 import org.mobilemeshflasher.core.Lookalikes
 import org.mobilemeshflasher.core.Offer
+import org.mobilemeshflasher.core.Said
 import org.mobilemeshflasher.core.Uf2Drive
 import org.mobilemeshflasher.core.UsbBoard
 import org.mobilemeshflasher.core.UsbTouch
@@ -117,10 +120,16 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
         // An answer about "the board on the cable" belongs to that board. One restarting into its bootloader
         // also leaves USB for a moment, so wait and see whether anything comes back.
         forgetting?.cancel()
-        if (now.isEmpty() && setup.value.answer != null) forgetting = scope.launch {
+        if (now.isEmpty() && setup.value.let { it.answer != null || it.said != null }) forgetting = scope.launch {
             delay(5000)
-            if (!isRunning && usb.boards().isEmpty()) setup.update { it.with(answer = null) }
+            if (!isRunning && usb.boards().isEmpty()) setup.update { it.with(answer = null, said = null) }
         }
+    }
+
+    /** The firmware on the board on the cable says it was built for [words]. The lists of boards put what fits that first. */
+    fun boardSaid(words: String?, boards: List<Board> = Boards.named(words)) {
+        if (words.isNullOrBlank() || boards.isEmpty() || setup.value.cable.isEmpty()) return
+        setup.update { it.with(said = Said(words, boards)) }
     }
 
     private fun nrfOnCable(): UsbBoard? = setup.value.cable.firstOrNull { it.family == ChipFamily.NRF52840 }
@@ -215,7 +224,7 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
                 }
                 ensureActive()
                 closeBundle()
-                log.add("${if (got.kept) "Took from the phone" else "Downloaded"} ${offer.publisher.label} ${offer.version} for ${offer.title}:")
+                log.add("${if (got.kept) "Took from the phone" else "Downloaded"} ${offer.publisher.title} ${offer.version} for ${offer.title}:")
                 use(got.main, got.extras)
                 for (extra in got.extras) log.add("  and %s (%,d bytes)".format(extra.name, extra.bytes.size))
                 for (note in got.notes) log.add("  Note: $note")

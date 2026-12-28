@@ -1,5 +1,6 @@
 package org.mobilemeshflasher.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,14 +21,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.mobilemeshflasher.app.identify.IdentifyState
 import org.mobilemeshflasher.app.online.Downloads
 import org.mobilemeshflasher.app.online.Shelf
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.Board
 import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.Boards
+import org.mobilemeshflasher.core.FirmwareFamily
 import org.mobilemeshflasher.core.FirmwareRole
 import org.mobilemeshflasher.core.Offer
 import org.mobilemeshflasher.core.Publisher
@@ -46,18 +50,19 @@ fun AskOnline(onYes: () -> Unit, onNo: () -> Unit) =
         Small("You can switch this off again at the bottom of the main screen.")
     }
 
-/** The boards the one on the cable may be, going by what was chosen or what USB says. */
+/** The boards the one on the cable may be, going by what was chosen, what its firmware said, or what USB says. */
 internal fun likelyBoards(a: Assessment): List<Board> = when (a.source) {
     BoardSource.CHOICE, BoardSource.ANSWER -> listOfNotNull(a.board)
-    BoardSource.USB_NAME -> a.devices.firstOrNull()?.productName.let { n -> Boards.sharingNameWith(n) + Boards.detectEsp32(n) }.ifEmpty { listOfNotNull(a.board) }
-    else -> emptyList()
+    BoardSource.USB_NAME -> a.setup.said?.boards ?: a.devices.firstOrNull()?.productName.let { n -> Boards.sharingNameWith(n) + Boards.detectEsp32(n) }.ifEmpty { listOfNotNull(a.board) }
+    else -> a.setup.said?.boards.orEmpty()
 }
 
 private const val EASYSKYMESH = "https://easyskymesh.com"
 
-/** The latest firmware of each publisher, board by board, the one on the cable first. Tapping one fetches it and makes it the file to flash. */
+/** The latest firmware, by kind, then by who makes it, then by what it makes of the board; the board on the cable comes first. Tapping one fetches it and makes it the file to flash. */
 @Composable
-fun DownloadScreen(a: Assessment, downloads: Downloads, start: Publisher, onFetch: (Offer) -> Unit, onSite: (String) -> Unit, onBack: () -> Unit) {
+fun DownloadScreen(a: Assessment, asking: IdentifyState, onAsk: () -> Unit, downloads: Downloads, start: Publisher, onFetch: (Offer) -> Unit, onSite: (String) -> Unit, onBack: () -> Unit) {
+    var family by rememberSaveable { mutableStateOf(start.family) }
     var publisher by rememberSaveable { mutableStateOf<Publisher?>(start) }                     // null: EasySkyMesh, which has nothing to list
     var wanted by rememberSaveable { mutableStateOf(FirmwareRole.REPEATER) }
     val shelves by downloads.shelves.collectAsStateWithLifecycle()
@@ -77,12 +82,20 @@ fun DownloadScreen(a: Assessment, downloads: Downloads, start: Publisher, onFetc
     PickList("Get the latest firmware", "Tap your board to download it", "Search the boards",
         matching.takeIf { it.isNotEmpty() }?.let { "For the board on the cable" to it.map(::row) }, (shown - matching.toSet()).map(::row), onBack,
         filters = {
-            Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                for (p in Publisher.entries) Filter(p.label, publisher == p, Modifier.tag("from.${p.name}")) { publisher = p }
-                Filter("EasySkyMesh", publisher == null, Modifier.tag("from.EASYSKYMESH")) { publisher = null }
+            Tabs(FirmwareFamily.entries, family, { it.label }, Modifier.padding(top = 10.dp), { "kind.${it.name}" }) { f -> if (f != family) { family = f; publisher = Publisher.entries.first { it.family == f } } }
+            val makers = Publisher.entries.filter { it.family == family }
+            if (makers.size > 1) Chips("From") {
+                for (p in makers) {
+                    Filter(p.label, publisher == p, Modifier.tag("from.${p.name}")) { publisher = p }
+                    if (p == Publisher.OBSERVER) Filter("EasySkyMesh", publisher == null, Modifier.tag("from.EASYSKYMESH")) { publisher = null }
+                }
             }
-            if (roles.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { for (r in roles) Filter(r.label, r == role) { wanted = r } }
-            publisher?.about?.let { Small(it, modifier = Modifier.padding(top = 6.dp)) }
+            if (roles.size > 1) Chips("For a") { for (r in roles) Filter(r.label, r == role) { wanted = r } }
+            publisher?.let { p ->
+                Small(p.about, modifier = Modifier.padding(top = 6.dp))
+                Small("Made by ${p.by}. See its page on GitHub", Ink.Blue, Modifier.fillMaxWidth().clickable(onClickLabel = "Open its page", role = Role.Button) { onSite(p.home) }.tag("madeBy").padding(vertical = 5.dp))
+            }
+            AskFirmwareRow(a, asking, onAsk)
         },
         instead = when {
             publisher == null -> { {
@@ -94,10 +107,14 @@ fun DownloadScreen(a: Assessment, downloads: Downloads, start: Publisher, onFetc
                 Note(shelf.why, NoteKind.FAULT, Modifier.tag("shelfFailed"))
                 SideButton("Try again", Modifier.fillMaxWidth(), Icon.Refresh) { publisher?.let { downloads.look(it, again = true) } }
             } }
-            shelf !is Shelf.Ready -> { { Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), Ink.Blue, 2.4.dp); Body("Asking ${publisher?.label} what it has…", Ink.Muted) } } }
+            shelf !is Shelf.Ready -> { { Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), Ink.Blue, 2.4.dp); Body("Asking for the ${publisher?.title} list…", Ink.Muted) } } }
             else -> null
         })
 }
+
+/** A row of chips that scrolls sideways, after a word that says what it chooses. */
+@Composable
+private fun Chips(name: String, chips: @Composable () -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Small(name); chips() }
 
 private val ORDER = listOf(FirmwareRole.REPEATER, FirmwareRole.ROOM_SERVER, FirmwareRole.COMPANION_BLUETOOTH, FirmwareRole.COMPANION_USB, FirmwareRole.COMPANION_WIFI, FirmwareRole.COMPANION, FirmwareRole.SENSOR, FirmwareRole.KISS_MODEM)
 

@@ -25,6 +25,7 @@ import org.mobilemeshflasher.core.meshcore.ConfigField
 import org.mobilemeshflasher.core.meshcore.ConfigFile
 import org.mobilemeshflasher.core.meshcore.FieldKind
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
+import org.mobilemeshflasher.core.meshcore.NewNode
 import org.mobilemeshflasher.core.meshcore.NodeConfig
 import org.mobilemeshflasher.core.meshcore.NodeInfo
 import org.mobilemeshflasher.core.meshcore.ObserverFields
@@ -55,9 +56,17 @@ data class NodeState(
     /** What has been typed or loaded and not yet written, by setting. Kept here so that turning the phone loses nothing. */
     val edits: Map<String, String> = emptyMap(),
     val advisePathHash: Boolean = false,
+    /** Nobody has set this node up yet: it still has the name it started with. */
+    val isNew: Boolean = false,
+    /** Whether to ask a new node's owner about its radio settings, which comes before anything else. */
+    val askPreset: Boolean = false,
+    /** The admin password is still the one every node starts with, as far as the app knows. */
+    val firstPassword: Boolean = false,
     val notice: Notice? = null,
     /** The node's private key, held only while the screen shows it; never logged or saved. */
     val revealedKey: String? = null,
+    /** What answered is a Meshtastic node, for which there is a screen of its own. */
+    val isMeshtastic: Boolean = false,
     /** The public key a node reported after its key was changed, until the screen has shown it. */
     val newPublicKey: String? = null,
 ) {
@@ -80,6 +89,7 @@ data class NodeState(
 class NodeViewModel(app: Application) : AndroidViewModel(app) {
     private val usb = (app as App).usb
     private val flasher = (app as App).flasher
+    private val memory = NodeMemory(app)
     private val _state = MutableStateFlow(NodeState())
     val state: StateFlow<NodeState> = _state
     val log = LogBook(300)
@@ -153,7 +163,8 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect() = run("Connecting…") { read(keepEdits = false) }
 
-    private suspend fun read(keepEdits: Boolean) {
+    /** [restarted]: the node was just told to restart, so it is known to be a MeshCore one and is given time. */
+    private suspend fun read(keepEdits: Boolean, restarted: Boolean = false) {
         closeLink()
         if (usb.boards().none { it.nrfState != BootState.BOOTLOADER }) {
             status("Waiting for the board…")
@@ -163,18 +174,20 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         link = opened
         path = board.path
         log.add("Board: $board")
-        status("Waiting for the node to answer…")
-        val running = FirmwareTalk.identify(opened)
+        status(if (restarted) "The node is starting. That can take it half a minute…" else "Waiting for the node to answer…")
+        val running = FirmwareTalk.identify(opened, restarted)
         if (running !is Running.CommandLine) {
             closeLink()
+            _state.update { it.copy(isMeshtastic = running is Running.Meshtastic) }
             throw FlashException(when (running) {
                 is Running.Companion -> "This board is running MeshCore companion firmware (${listOfNotNull(running.info.board, running.info.version).joinToString(", ")}). Companions are set up from the MeshCore app; this screen is for repeaters, room servers and sensors."
-                is Running.Meshtastic -> "${MeshtasticHardware.describe(running.info)} Meshtastic nodes are set up from the Meshtastic app; this screen is for MeshCore repeaters, room servers and sensors."
-                else -> "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again. If its firmware saves power, its USB port may be asleep: press RESET and connect within two minutes."
+                is Running.Meshtastic -> "${MeshtasticHardware.describe(running.info)} This screen is for MeshCore repeaters, room servers and sensors. A Meshtastic node is set up from the Meshtastic app, except that this app can have it report to a map."
+                else -> if (restarted) "The board is back on the cable, but its command line has not answered yet. Some nodes take a while to start: tap Connect in a moment." else "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again. If its firmware saves power, its USB port may be asleep: press RESET and connect within two minutes."
             })
         }
         val node = NodeConfig(running.cli)
         config = node
+        _state.update { it.copy(isMeshtastic = false) }
         status("Reading its settings…")
         val info = node.info()
         val fields = MeshCoreFields.forNode(info.role, node.observerFields())
@@ -184,7 +197,11 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         // the same node again, after a loose cable or a tap on refresh: what was typed for it still stands
         val sameNode = info.publicKey != null && info.publicKey == _state.value.info?.publicKey
         val advise = fields.any { it.key == PathHash.KEY } && PathHash.isOneByte(readings[PathHash.KEY]) && advised.add(id)
-        _state.update { it.copy(connected = true, info = info, fields = fields, readings = readings, observer = observer, advisePathHash = advise, edits = if (keepEdits || sameNode) it.edits else emptyMap()) }
+        val isNew = NewNode.looksNew(readings)
+        if (isNew && info.publicKey != null && memory.firstPassword(id) == null) memory.firstPassword(id, true)
+        _state.update { it.copy(connected = true, info = info, fields = fields, readings = readings, observer = observer, advisePathHash = advise, isNew = isNew,
+            askPreset = isNew && readings["radio"] is Reading.Value && !memory.presetAsked(id), firstPassword = memory.firstPassword(id) == true, edits = if (keepEdits || sameNode) it.edits else emptyMap()) }
+        flasher.boardSaid(info.board)
         log.add("Read ${readings.count { it.value is Reading.Value }} settings from ${info.roleText ?: "node"} ${info.firmware ?: ""}".trim())
         status("Connected")
     }
@@ -196,6 +213,9 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         // text that only differs in ways the node does not see is kept while typing, but is not a change
         s.copy(edits = if (same && value == s.held(field).orEmpty()) s.edits - field.key else s.edits + (field.key to value))
     }
+
+    /** Fills several settings in at once: [values] is by key. */
+    fun fillIn(values: Map<String, String>) { for (f in _state.value.fields) values[f.key]?.let { edit(f, it) } }
 
     /** Puts the place picked on the map in the form. */
     fun setPlace(spot: GeoSpot) {
@@ -215,12 +235,13 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         val node = config ?: throw FlashException("Not connected.")
         val results = node.write(changes, ::progress)
         for (r in results) {
-            val shown = if (r.field.kind == FieldKind.SECRET) "(hidden)" else "“${r.value}”"
-            log.add("${if (r.ok) "✓" else "✗"} ${r.field.label} = $shown: ${if (r.field.kind == FieldKind.SECRET && r.ok) "accepted" else r.message}")
+            // some answers repeat the value ("OK - slot 2 IATA: DEN"), so for one that is left out the answer is too
+            log.add("${if (r.ok) "✓" else "✗"} ${r.field.label} = ${r.field.forLog(r.value)}: ${if (r.ok && (r.field.kind == FieldKind.SECRET || r.field.personal)) "accepted" else r.message}")
         }
         val refused = results.filter { !it.ok }
         val done = results.filter { it.ok }.map { it.field.key }.toSet()
         _state.update { it.copy(edits = it.edits - done) }
+        if (results.any { it.ok && it.field.key == NewNode.PASSWORD && it.value != NewNode.FIRST_PASSWORD }) passwordIsSet()
         // "OK - slot 3 preset: meshrank (won't connect: 2-slot limit on this hardware)": accepted, but not the whole story
         val remarks = results.filter { it.ok }.mapNotNull { r ->
             if (r.field.key.endsWith(".preset") && '(' in r.message) "${r.field.label}, ${r.value}: ${r.message.substringAfter('(').removeSuffix(")")}." else PowerFields.remark(r.field.key, r.message)
@@ -230,7 +251,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         status("Reading them back…")
         val readings = node.readAll(_state.value.fields, ::progress)
         val observer = if (_state.value.observer != null) node.observerStatus() else null
-        _state.update { it.copy(readings = readings, observer = observer) }
+        _state.update { it.copy(readings = readings, observer = observer, isNew = NewNode.looksNew(readings)) }
         when {
             refused.isNotEmpty() -> {
                 status("${refused.size} of ${results.size} settings were refused by the node.", failed = true)
@@ -241,10 +262,23 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Switches the node off the 1-byte path hash, as the advice offers. */
+    /** The question about a new node's radio settings has been answered, one way or the other. */
+    fun presetAnswered() {
+        _state.value.info?.publicKey?.let(memory::askedPreset)
+        _state.update { it.copy(askPreset = false) }
+    }
+
+    /** The admin password is not the first one any more: it was changed here, or the person says so. */
+    fun passwordIsSet() {
+        _state.value.info?.publicKey?.let { memory.firstPassword(it, false) }
+        _state.update { it.copy(firstPassword = false) }
+    }
+
+    /** Switches the node off the 1-byte path hash, as the advice offers. On a new node that joins the other changes about to be written. */
     fun usePathHash(value: String) {
         val field = MeshCoreFields.byKey(PathHash.KEY) ?: return
         closePathHashAdvice()
+        if (_state.value.isNew) { edit(field, value); return }
         run("Changing the path hash…") { send(listOf(field to value), restart = false) }
     }
 
@@ -256,7 +290,9 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
     fun setClock() = run("Setting the node's clock…") {
         val answer = (config ?: throw FlashException("Not connected.")).setClock(System.currentTimeMillis() / 1000)
         log.add("Clock: ${answer ?: "no answer"}")
-        status(answer?.let { "Clock: $it" } ?: "The node did not answer.", failed = answer == null)
+        // a clock that runs a little ahead of the phone's is not turned back; an observer sets its own over the internet
+        if (answer != null && "cannot go backwards" in answer) status("Its clock is already set, and is level with this phone's or ahead of it. It never goes back, so nothing was changed.")
+        else status(answer?.let { "Clock: $it" } ?: "The node did not answer.", failed = answer == null)
     }
 
     /** Asks an observer again how its connections are doing: joining Wi-Fi and the brokers takes it a little while. */
@@ -283,7 +319,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         status("${before}The node is restarting…")
         delay(3000)
         try {
-            read(keepEdits = true)
+            read(keepEdits = true, restarted = true)
             status("${before}Restarted and read back")
         } catch (e: FlashException) {
             throw FlashException("${before}The node was told to restart, but could not be read again: ${e.message}")
@@ -294,7 +330,10 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
     fun setIdentityKey(key: String) = run("Changing the node's identity key…") {
         val public = (config ?: throw FlashException("Not connected.")).setPrivateKey(key)
         log.add("Identity key changed. New public key: $public (takes effect when the node restarts)")
-        if (_state.value.info?.publicKey?.uppercase() in advised) advised.add(public.uppercase())        // still the same node to the person
+        _state.value.info?.publicKey?.let { old ->                                                      // still the same node to the person
+            if (old.uppercase() in advised) advised.add(public.uppercase())
+            memory.renamed(old, public)
+        }
         _state.update { it.copy(newPublicKey = public) }
         status("Identity key changed. Restart the node for it to take effect.")
     }

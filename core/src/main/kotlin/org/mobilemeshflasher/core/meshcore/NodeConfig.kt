@@ -104,7 +104,8 @@ class NodeConfig(private val cli: MeshCli) {
     fun observerStatus(): ObserverStatus? {
         // firmware before network cables were supported knows only the second of these
         val link = text("get link.status")?.takeUnless { unsupported(it) || it.startsWith("??") } ?: text("get wifi.status")?.takeUnless(::unsupported) ?: return null
-        return ObserverStatus.parse(link, text("get mqtt.status"))
+        val status = ObserverStatus.parse(link, text("get mqtt.status"))
+        return status.explained(status.struggling.mapNotNull { b -> text("get mqtt${b.slot}.diag")?.takeUnless { unsupported(it) || it.startsWith("??") }?.let { b.slot to it } }.toMap())
     }
 
     /**

@@ -37,10 +37,10 @@ import androidx.compose.ui.unit.dp
 
 private val fieldShape = RoundedCornerShape(12.dp)
 
-/** The name over a field; [marked] shows that it has been changed. */
+/** The name over a field; [marked] shows that it has been changed, and [wanted] that it should be. */
 @Composable
-private fun Name(text: String, marked: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Text(text, color = if (marked) Ink.Blue else Ink.Muted, style = MaterialTheme.typography.labelMedium)
+private fun Name(text: String, marked: Boolean, wanted: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(text, color = if (marked) Ink.Blue else if (wanted) Ink.Amber else Ink.Muted, style = MaterialTheme.typography.labelMedium)
     if (marked) Text("  changed", color = Ink.Blue, style = MaterialTheme.typography.labelSmall)
 }
 
@@ -76,18 +76,18 @@ fun <T> Choice(name: String, options: List<T>, value: T, label: (T) -> String, m
 fun Entry(
     value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, name: String? = null, hint: String = "", about: String? = null, problem: String? = null, marked: Boolean = false,
     enabled: Boolean = true, single: Boolean = true, style: TextStyle = MaterialTheme.typography.bodyLarge, keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default,
-    leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, /** Edged and explained in amber: it ought to be filled in. */ wanted: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier) {
-        if (name != null) Name(name, marked)
-        val edge = when { problem != null -> Ink.Red; focused || marked -> Ink.Blue.copy(alpha = if (focused) 0.9f else 0.6f); else -> Ink.Line }
+        if (name != null) Name(name, marked, wanted)
+        val edge = when { problem != null -> Ink.Red; focused || marked -> Ink.Blue.copy(alpha = if (focused) 0.9f else 0.6f); wanted -> Ink.Amber; else -> Ink.Line }
         BasicTextField(
             value, onChange, Modifier.fillMaxWidth().padding(top = if (name != null) 5.dp else 0.dp).onFocusChanged { focused = it.isFocused }.then(if (name != null) Modifier.semantics { contentDescription = name } else Modifier),
             enabled, textStyle = style.copy(color = if (enabled) Ink.White else Ink.Muted), singleLine = single, keyboardOptions = keyboard, keyboardActions = actions, cursorBrush = SolidColor(Ink.Blue),
             minLines = if (single) 1 else 4,
         ) { inner ->
-            Row(Modifier.clip(fieldShape).background(Ink.Raised).border(BorderStroke(1.dp, edge), fieldShape).heightIn(min = 48.dp).padding(start = 14.dp, end = if (trailing != null) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(fieldShape).background(if (wanted && !marked) Ink.Amber.copy(alpha = 0.10f) else Ink.Raised).border(BorderStroke(1.dp, edge), fieldShape).heightIn(min = 48.dp).padding(start = 14.dp, end = if (trailing != null) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (leading != null) Box(Modifier.padding(end = 10.dp)) { leading() }
                 Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
                     if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = Ink.Muted.copy(alpha = 0.75f), style = style, maxLines = if (single) 1 else 4)
@@ -96,6 +96,6 @@ fun Entry(
                 trailing?.invoke()
             }
         }
-        (problem ?: about)?.let { Small(it, if (problem != null) Ink.Red else Ink.Muted, Modifier.padding(top = 5.dp)) }
+        (problem ?: about)?.let { Small(it, if (problem != null) Ink.Red else if (wanted && !marked) Ink.Amber else Ink.Muted, Modifier.padding(top = 5.dp)) }
     }
 }

@@ -13,8 +13,11 @@ import org.mobilemeshflasher.core.nrf.NrfEraser
  */
 data class FlashOptions(val eraseFirst: Boolean = false, val offset: Long? = null, val baud: Int = 921600, val flashSize: Long? = null)
 
-/** A board the person named: picked from the list, or settled on in the identification guide. */
-class BoardChoice(val board: Board, val fromGuide: Boolean = false)
+/** A board the person named: picked from the list, settled on in the identification guide, or confirmed after its firmware named it. */
+class BoardChoice(val board: Board, val fromGuide: Boolean = false, val fromFirmware: Boolean = false)
+
+/** What the firmware on the cable's board says it was built for: its [words], and the boards in this app's list that fit them. */
+class Said(val words: String, val boards: List<Board>)
 
 /** What says which board this is. */
 enum class BoardSource { NOTHING, CHOICE, ANSWER, USB_NAME, BOOTLOADER_FILE, FAMILY_ONLY }
@@ -28,11 +31,13 @@ class FlashSetup(
     /** The answer to "which of these two boards is it?", when the board on the cable needed asking about. */
     val answer: Lookalikes.Answer? = null,
     val options: FlashOptions = FlashOptions(),
+    /** What the firmware on the board said when it was last asked. It settles nothing by itself: the wrong firmware may be on it. */
+    val said: Said? = null,
 ) {
     fun with(
         cable: List<UsbBoard> = this.cable, firmware: Firmware? = this.firmware, extras: List<Firmware> = this.extras,
-        choice: BoardChoice? = this.choice, answer: Lookalikes.Answer? = this.answer, options: FlashOptions = this.options,
-    ) = FlashSetup(cable, firmware, extras, choice, answer, options)
+        choice: BoardChoice? = this.choice, answer: Lookalikes.Answer? = this.answer, options: FlashOptions = this.options, said: Said? = this.said,
+    ) = FlashSetup(cable, firmware, extras, choice, answer, options, said)
 }
 
 /**

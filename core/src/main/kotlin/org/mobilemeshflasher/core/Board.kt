@@ -196,15 +196,23 @@ object Boards {
      */
     fun detectEsp32(productName: String?): List<Board> = byEspName[norm(productName)].orEmpty()
 
+    private fun flat(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
+    private val bySaid: Map<String, List<Board>> by lazy { generatedMeshCoreNames.entries.associate { (said, ids) -> flat(said) to ids.mapNotNull(::byId) } }
+
     /**
-     * The boards listed under [name], or under a name that differs only in case, spaces and punctuation:
-     * MeshCore firmware calls a board "Heltec V3" that the list has as "Heltec v3". Empty if none is.
+     * The boards that firmware built for [name] can be on: those listed under it, or under a name that differs only in
+     * case, spaces and punctuation, and those MeshCore's source gives that name to ("Heltec V4.3 OLED" is the Heltec v4's).
+     * A name newer than the list is tried without its screen and its minor revision. Empty if nothing fits.
      */
     fun named(name: String?): List<Board> {
-        val key = name.orEmpty().lowercase().filter { it.isLetterOrDigit() }
-        if (key.isEmpty()) return emptyList()
-        return generatedBoards.filter { b -> (listOf(b.label) + b.aliases).any { it.lowercase().filter { c -> c.isLetterOrDigit() } == key } }
+        fun exactly(n: String): List<Board> = flat(n).let { key -> if (key.isEmpty()) emptyList() else (generatedBoards.filter { b -> (listOf(b.label) + b.aliases).any { flat(it) == key } } + bySaid[key].orEmpty()).distinct() }
+        val full = name.orEmpty().trim()
+        val noScreen = full.replace(Regex("""\s+(OLED|TFT)$""", RegexOption.IGNORE_CASE), "")
+        return sequenceOf(full, noScreen, noScreen.replace(Regex("""(\bV\d+)\.\d+\b""", RegexOption.IGNORE_CASE), "$1")).map(::exactly).firstOrNull { it.isNotEmpty() }.orEmpty()
     }
+
+    /** What MeshCore's firmware may call [board], beyond the names it is listed under. */
+    fun saidNames(board: Board): List<String> = generatedMeshCoreNames.filter { (said, ids) -> board.id in ids && (listOf(board.label) + board.aliases).none { flat(it) == flat(said) } }.keys.toList()
 
     /** The boards a bootloader file's Board-ID belongs to, as one stand-in, or null if no board here carries it. */
     fun forBootloaderId(boardId: String?): Board? {

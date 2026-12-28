@@ -40,7 +40,9 @@ class Firmware:
 class MeshCoreNode(Firmware):
     """The text command line of a MeshCore repeater, room server or sensor (examples/simple_repeater/main.cpp)."""
 
-    def __init__(self, role="repeater", board="Heltec V3", version="v1.14.1 (Build: 01-Dec-2026)", name="Sim Repeater", boot=1.0, chatter=False):
+    def __init__(self, role="repeater", board="Heltec V3", version="v1.14.1 (Build: 01-Dec-2026)", name="Sim Repeater", boot=1.0, chatter=False, keeps=False):
+        """[boot] is how long it takes to start. With [keeps] what it is sent before then is kept and dealt with afterwards, as the chip's own USB port does."""
+        self.keeps, self.waiting = keeps, b""
         self.role, self.board, self.version, self.boot, self.chatter = role, board, version, boot, chatter
         self.settings = {
             "name": name, "lat": "0.0", "lon": "0.0", "owner.info": "", "radio": "910.5250244,62.5,7,5", "tx": "22",
@@ -59,18 +61,22 @@ class MeshCoreNode(Firmware):
     def start(self, say):
         super().start(say)
         self.awake = time.time() + self.boot
-        self.line = ""
-        later(self.boot, lambda: say(f"Repeater ID: {self.fixed['public.key']}\r\n".encode()))
+        self.line, self.waiting = "", b""
+        def up():
+            say(f"Repeater ID: {self.fixed['public.key']}\r\n".encode()); kept, self.waiting = self.waiting, b""
+            if kept: self.heard(kept)
+        later(self.boot, up)
 
     def heard(self, data):
         if time.time() < self.awake:
+            if self.keeps: self.waiting += data
             return
         out = b""
-        for c in data.decode("utf-8", "replace"):
+        for c in data.decode("latin-1"):                 # byte for byte, as the firmware echoes it
             if c != "\n":
-                self.line += c; out += c.encode()
+                self.line += c; out += c.encode("latin-1")
             if c == "\r":
-                command, self.line = self.line[:-1], ""
+                command, self.line = self.line[:-1].encode("latin-1").decode("utf-8", "replace"), ""
                 self.commands.append(command)
                 reply = self.answer(command)
                 if self.chatter:
@@ -165,9 +171,10 @@ class ObserverNode(MeshCoreNode):
     def __init__(self, network=("Barn", "correct horse"), **more):
         super().__init__(**{"version": "v1.19.0.3 (Build: 20-Dec-2026)", **more})
         self.network = network
+        self.trouble = {}                      # what it says of a broker that will not have it, by the broker's name
         self.own = {"wifi.ssid": "", "wifi.pwd": "", "mqtt.iata": "", "mqtt.rx": "on", "mqtt.tx": "advert", "mqtt.owner": "", "mqtt.email": "", "timezone": ""}
         for i in range(1, 7):
-            self.own |= {f"mqtt{i}.preset": {1: "analyzer-us", 2: "analyzer-eu"}.get(i, "none"), f"mqtt{i}.server": "", f"mqtt{i}.port": "0", f"mqtt{i}.username": "", f"mqtt{i}.password": "", f"mqtt{i}.token": ""}
+            self.own |= {f"mqtt{i}.preset": {1: "analyzer-us", 2: "analyzer-eu"}.get(i, "none"), f"mqtt{i}.server": "", f"mqtt{i}.port": "0", f"mqtt{i}.username": "", f"mqtt{i}.password": "", f"mqtt{i}.token": "", f"mqtt{i}.audience": "", f"mqtt{i}.iata": "", f"mqtt{i}.topic": ""}
         self.at_start = dict(self.own)
 
     def start(self, say):
@@ -187,17 +194,23 @@ class ObserverNode(MeshCoreNode):
             return ",".join(page) + (f"... next:{i}" if i < len(names) else "")
         if c == "get link.status": return "> wifi: connected, IP: 192.168.1.23, RSSI: -57 dBm, uptime: 12s" if self.online() else "> wifi: disconnected"
         if c == "get mqtt.status":
-            def state(i): return "wait" if o[f"mqtt{i}.preset"] != "meshrank" and not o["mqtt.iata"] else "inactive" if i > 3 else "ok" if self.online() else "disc"
+            def state(i): return "wait" if o[f"mqtt{i}.preset"] != "meshrank" and not o["mqtt.iata"] else "inactive" if i > 3 else "ok" if self.online() and o[f"mqtt{i}.preset"] not in self.trouble else "disc"
             return "> msgs: on" + "".join(f", {i}: {o[f'mqtt{i}.preset']} ({state(i)})" for i in range(1, 7) if o[f"mqtt{i}.preset"] != "none") + ", q:0"
         word, _, rest = c.partition(" ")
-        if word == "get" and rest in o: return "> " + (o[rest] or ("(not set)" if rest in ("mqtt.owner", "mqtt.email") or rest.endswith(".token") else ""))
+        if word == "get" and rest.endswith(".diag"): return f"> {rest[:5]}: " + self.trouble.get(o[f"{rest[:5]}.preset"], "disc, no error info")
+        if word == "get" and rest in o:
+            part = rest.split(".")[-1]
+            unset = {"owner": "(not set)", "email": "(not set)", "token": "(not set)", "audience": "(not set - custom slots use username/password auth)", "topic": "(default: meshcore/{iata}/{device}/{type})"}.get(part, "")
+            if part == "iata" and rest != "mqtt.iata": unset = f"(not set - using mqtt.iata: {o['mqtt.iata'] or 'not set'})"
+            return "> " + (o[rest] or unset)
         key, space, value = rest.partition(" ")
         if word != "set" or not space or key not in o: return None
         if key.endswith(".preset"):
             if value not in self.BROKERS: return "Error: unknown preset. Use 'get mqtt.presets'"
             taken = [i for i in range(1, 7) if f"mqtt{i}.preset" != key and o[f"mqtt{i}.preset"] == value]
             if taken and value not in ("none", "custom"): return f"Error: preset '{value}' is already assigned to slot {taken[0]}"
-        if key == "mqtt.iata" and value and not (len(value) == 3 and value.isalnum()): return "Error: IATA code must be exactly 3 letters/digits (e.g. DEN)"
+        if key.endswith(".topic") and o[f"mqtt{key[4]}.preset"] != "custom": return "Error: topic template only applies to custom preset slots"
+        if key.endswith("iata") and value and not (len(value) == 3 and value.isalnum()): return "Error: IATA code must be exactly 3 letters/digits (e.g. DEN)"
         o[key] = value
         return f"OK - slot {key[4]} preset: {value}" + (" (slot inactive on this hardware)" if int(key[4]) > 3 and value != "none" else "") if key.endswith(".preset") else "OK"
 
@@ -250,6 +263,105 @@ class MeshtasticNode(Firmware):
         self.got += data
         if b"\x94\xc3" in data and b"\x18" in data:
             self.say(b"INFO  | 12:00:01 5 [SerialConsole] hello\r\n" + self.reply)
+
+
+def pb_read(data):
+    """The fields of a protobuf message as (number, wire type, value) in order; a value of wire type 2 or 5 is bytes."""
+    out, at = [], 0
+    def number():
+        nonlocal at
+        v = shift = 0
+        while True:
+            b = data[at]; at += 1; v |= (b & 0x7F) << shift; shift += 7
+            if not b & 0x80: return v
+    while at < len(data):
+        tag = number(); wire = tag & 7
+        if wire == 0: out.append((tag >> 3, 0, number())); continue
+        size = number() if wire == 2 else {1: 8, 5: 4}[wire]
+        out.append((tag >> 3, wire, data[at:at + size])); at += size
+    return out
+
+
+def pb(*fields):
+    """A protobuf message of (number, value) pairs, where a value is a whole number or bytes; four bytes in a list are a fixed32."""
+    def number(v):
+        out = b""
+        while True:
+            v, low = v >> 7, v & 0x7F
+            out += bytes([low | (0x80 if v else 0)])
+            if not v: return out
+    return b"".join(number(n << 3) + number(v) if isinstance(v, int) else number(n << 3 | 5) + bytes(v) if isinstance(v, list) else number(n << 3 | 2) + number(len(v)) + v for n, v in fields)
+
+
+def pb_get(data, *path):
+    """What is at the end of [path] in nested messages; None if it is not there."""
+    for n in path:
+        data = next((v for k, _, v in reversed(pb_read(data)) if k == n), None)
+        if data is None: return None
+    return data
+
+
+class ReportingNode(Firmware):
+    """A Meshtastic node that keeps its settings, takes new ones as admin messages, and restarts after a transaction, as
+    AdminModule.cpp has it. It starts from settings recorded from Meshtastic's own library. [network] and [server] are what is
+    really out there: it is online when it has been told those."""
+
+    def __init__(self, network=(b"Barn", b"correct horse"), server=b"mqtt.example.org", wifi=True, managed=False, restart_seconds=2.0):
+        golden = pathlib.Path(__file__).parents[2] / "core/src/test/resources/golden/meshtastic_reply_settings.bin"
+        self.network_there, self.server_there, self.restart_seconds = network, server, restart_seconds
+        self.sent, data, at = [], golden.read_bytes(), 0
+        while (at := data.find(b"\x94\xc3", at)) >= 0:
+            size = struct.unpack(">H", data[at + 2:at + 4])[0]
+            if size > 512: at += 2; continue
+            self.sent.append(data[at + 4:at + 4 + size]); at += 4 + size
+        if not wifi: self.sent = [pb((13, pb((1, b"2.7.26.abc1234"), (5, 1), (9, 9)))) if pb_get(m, 13) else m for m in self.sent]
+        if managed: self.sent = [pb((5, pb((8, pb((4, 1), (5, 1)))))) if pb_get(m, 5, 8) else m for m in self.sent]
+        self.admin, self.open, self.saves, self.wrong, self.buffer, self.awake = [], False, 0, [], b"", 0
+        self.restart = lambda: None
+
+    def start(self, say): super().start(say); self.awake = time.time() + 1.0; self.buffer = b""; self.open = False
+
+    def setting(self, *path):
+        """What is held at [path], counted from FromRadio: 5, 4 is the network's settings, 9, 1 the MQTT ones."""
+        return next((v for v in (pb_get(m, *path) for m in self.sent) if v is not None), None)
+
+    def channel(self, index): return next(c for c in (pb_get(m, 10) for m in self.sent) if c is not None and (pb_get(c, 1) or 0) == index)
+
+    def heard(self, data):
+        if time.time() < self.awake: return
+        self.buffer += data
+        while (at := self.buffer.find(b"\x94\xc3")) >= 0 and len(self.buffer) >= at + 4:
+            size = struct.unpack(">H", self.buffer[at + 2:at + 4])[0]
+            if len(self.buffer) < at + 4 + size: return
+            message, self.buffer = self.buffer[at + 4:at + 4 + size], self.buffer[at + 4 + size:]
+            if pb_get(message, 3) == 69420: self.say(b"INFO  | 12:00:01 5 [SerialConsole] hello\r\n" + b"".join(map(self._frame, self.sent)))
+            elif pb_get(message, 1): self._packet(pb_get(message, 1))
+
+    def _frame(self, m): return b"\x94\xc3" + struct.pack(">H", len(m)) + m
+
+    def _packet(self, packet):
+        to, id, data = pb_get(packet, 2), struct.unpack("<I", pb_get(packet, 6))[0], pb_get(packet, 4)
+        self.say(self._frame(pb((11, pb((2, 15), (3, 16), (4, id))))))
+        if to != bytes.fromhex("d4c3b2a1") or pb_get(data, 1) != 6: self.wrong.append(packet); return
+        admin = pb_get(data, 2); kind = pb_read(admin)[0][0]; self.admin.append(kind)
+        if kind == 16:
+            wifi, mqtt = self.setting(5, 4), self.setting(9, 1)
+            joined = pb_get(wifi, 1) == 1 and (pb_get(wifi, 3), pb_get(wifi, 4)) == self.network_there and time.time() > self.awake + 1
+            status = pb((1, [192, 168, 1, 23]), (2, 1), *([(3, 1)] if pb_get(mqtt, 1) == 1 and pb_get(mqtt, 2) == self.server_there else [])) if joined else b""
+            said = pb((17, pb((1, pb((1, status), (2, pb_get(wifi, 3) or b""))))))
+            self.say(self._frame(pb((2, pb((1, list(to)), (2, list(to)), (4, pb((1, 6), (2, said))))))))
+            return
+        if self.setting(5, 8) and pb_get(self.setting(5, 8), 4) == 1: return                       # managed: local admin messages are ignored
+        if kind == 64: self.open = True
+        elif kind == 65: self.open = False; self.saves += 1; later(self.restart_seconds, self.restart)
+        elif not self.open: self.wrong.append(packet)
+        elif kind == 34: self._keep(5, pb_get(admin, 34))
+        elif kind == 35: self._keep(9, pb_get(admin, 35))
+        elif kind == 33: new = pb_get(admin, 33); self.sent = [pb((10, new)) if pb_get(m, 10) is not None and (pb_get(m, 10, 1) or 0) == (pb_get(new, 1) or 0) else m for m in self.sent]
+
+    def _keep(self, field, config):
+        which = pb_read(config)[0][0]
+        self.sent = [pb((field, config)) if pb_get(m, field) is not None and pb_read(pb_get(m, field))[0][0] == which else m for m in self.sent]
 
 
 # ---- ESP32 ----------------------------------------------------------------------------------------------

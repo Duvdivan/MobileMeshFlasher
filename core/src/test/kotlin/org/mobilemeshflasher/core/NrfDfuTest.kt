@@ -3,6 +3,7 @@ package org.mobilemeshflasher.core
 import org.mobilemeshflasher.core.nrf.Crc16
 import org.mobilemeshflasher.core.nrf.DfuPackage
 import org.mobilemeshflasher.core.nrf.InitPacket
+import org.mobilemeshflasher.core.nrf.NotABootloaderException
 import org.mobilemeshflasher.core.nrf.NrfSerialDfu
 import org.mobilemeshflasher.core.nrf.Uf2
 import java.io.ByteArrayOutputStream
@@ -115,6 +116,13 @@ class NrfDfuTest {
         val e = assertFailsWith<FlashException> { NrfSerialDfu(link, {}, FakeClock()).update(image) {} }
         assertEquals(3, link.writes.size)
         assertTrue("bootloader" in e.message!!)
+    }
+
+    @Test fun `firmware that gives back what it is sent is not taken for a bootloader`() {
+        val echo = FakeLink { it }
+        val e = assertFailsWith<NotABootloaderException> { NrfSerialDfu(echo, {}, FakeClock()).update(DfuPackage.read(golden("app.zip"), max, "app.zip")) {} }
+        assertTrue("nothing was written" in e.message!!)
+        assertEquals(3, echo.writes.size, "only the first packet was ever sent, three times")
     }
 
     @Test fun `a lost acknowledgement is retried with the same packet`() {

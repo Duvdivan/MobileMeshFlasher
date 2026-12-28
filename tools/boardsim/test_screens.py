@@ -11,7 +11,7 @@ import zipfile
 
 import flows as f
 import phone as p
-from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode
+from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode, ReportingNode, pb_get
 from harness import SHOTS, check, run
 
 
@@ -21,8 +21,17 @@ def node(t, **more):
 
 
 def connect(t, keep=True):
-    t.watch.until("STEP 1"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("uses a 1-byte path hash|Review|Load a file", 40)
+    t.watch.until("STEP 1"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("uses a 1-byte path hash|Review|Load a file|First, its radio settings", 40)
     if keep and p.find("Keep 1 byte"): p.tap("^Keep 1 byte$"); time.sleep(0.3)
+
+
+def scroll_to(pattern):
+    """Scrolls down from the top until something on screen matches."""
+    p.top()
+    for _ in range(14):
+        if p.find(pattern): return
+        p.swipe(700)
+    raise AssertionError(f"{pattern!r} is nowhere on the page")
 
 
 def retype(field, text):
@@ -32,6 +41,7 @@ def retype(field, text):
     if text: p.adb("shell", "input text " + text.replace(" ", "%s")); time.sleep(0.3)
     p.adb("shell", "input keyevent 111"); time.sleep(0.3)
     if "mInputShown=true" in p.adb("shell", "dumpsys input_method"): p.back()               # the keyboard for numbers does not go by itself
+    p.still(3); held = p.by(field); check(held is None or not text or text.lower() in (held.text or text).lower(), f"{text!r} was typed into {field}, which holds {held and held.text!r}")
 
 
 # ---- node settings ----
@@ -52,6 +62,11 @@ def a_radio_preset_and_a_restart(t):
     text = p.wait_for("Review 1 change"); p.tap("Review 1 change", scroll=False); text = p.wait_for("Write to the node")
     check("869.618,62.5,8,8" in text and "needs it" in text, "the radio change is spelled out, restart included")
     p.press("write"); t.watch.until("Restarted and read back", 40); check(n.settings["radio"] == "869.618,62.5,8,8" and "reboot" in n.commands, "written, restarted")
+
+
+def a_mesh_on_spreading_factor_ten(t):
+    n, b = node(t); n.settings["radio"] = "915.7999878,250.0,10,5"; t.watch.until("ESP32 board"); connect(t); scroll_to("Spreading factor: SF"); check(p.find("Spreading factor: SF10"), "SF10 is shown as SF10"); check(not p.by("review"), "and nothing counts as changed")
+    p.tap("Choose a regional preset"); p.wait_for("Radio presets"); p.press("search"); p.adb("shell", "input text Costa"); time.sleep(0.5); p.tap("^Costa Rica$", scroll=False); p.wait_for("Review 1 change"); p.tap("Undo", scroll=False); time.sleep(0.4); scroll_to("Spreading factor: SF"); check(p.find("Spreading factor: SF10"), "nor after going back to it")
 
 
 def the_path_hash_is_advised_and_changed_with_one_tap(t):
@@ -93,19 +108,61 @@ def a_board_that_only_talks_when_asked_to(t):
     EspBoard(t.bus, "ESP32-S3", 16, "firmware", MeshCoreNode(board="Station G2", name="Tower")).plug(); t.watch.until("Station G2"); connect(t); check("Tower" in p.words(), "its settings are read")
 
 
+def a_new_node_is_taken_through_its_first_steps(t):
+    n, b = node(t, name="Heltec Repeater"); n.settings["radio"] = "869.6179810,62.5,8,8"; t.watch.until("ESP32 board"); connect(t, keep=False)
+    text = p.wait_for("First, its radio settings"); check("869.618 MHz" in text and "1-byte" not in text, "the radio settings come first"); p.shot(os.path.join(SHOTS, "new-1.png"))
+    p.press("choosePreset"); p.wait_for("Radio presets"); p.press("search"); p.adb("shell", "input text Cana"); time.sleep(0.5); p.tap("^Canada$", scroll=False)
+    p.wait_for("uses a 1-byte path hash"); check(not [c for c in n.commands if c.startswith("set ")], "nothing is written yet"); p.tap("^Use 3 bytes$"); text = p.wait_for("Review 2 changes")
+    check("No admin password set yet" in text, "then the password is pointed out"); p.shot(os.path.join(SHOTS, "new-2.png")); p.tap("^Access$"); time.sleep(0.6); p.top(); p.press("passwordNote"); time.sleep(1.6); text = p.words(); check("which every new node starts with" in text, "and tapping that goes to it"); p.shot(os.path.join(SHOTS, "new-3.png"))
+    p.press("review"); check("still the one every new node starts with" in p.wait_for("Write to the node"), "a last reminder"); p.tap("^Cancel$")
+    retype("password", "hill7top"); p.wait_for("Review 3 changes"); check(not p.by("passwordNote"), "no longer asked for"); p.press("review"); p.wait_for("Write to the node"); p.press("write"); t.watch.until("Restarted and read back", 40)
+    check((n.settings["radio"], n.settings["path.hash.mode"], n.password) == ("910.525,62.5,7,5", "2", "hill7top"), "all three written in one go")
+    text = p.words(); check("First, its radio" not in text and "No admin password" not in text and "1-byte" not in text, "and nothing is asked again")
+    p.back(); connect(t, keep=False); time.sleep(0.5); text = p.words(); check("First, its radio" not in text and "No admin password" not in text, "nor the next time")
+
+
+def a_node_in_use_is_not_taken_for_a_new_one(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t, keep=False); text = p.wait_for("uses a 1-byte path hash"); check("First, its radio" not in text, "no question about its radio"); p.tap("^Keep 1 byte$"); time.sleep(0.3); check("No admin password" not in p.words(), "nor about its password")
+
+
 def an_nrf52_node(t):
     n = MeshCoreNode(board="RAK 4631", name="Ridge"); NrfBoard(t.bus, n).plug(); t.watch.until("RAK4631 or RAK3401"); p.tap("^RAK4631$", scroll=False); connect(t); check("Ridge" in p.words(), "its settings are read")
+
+
+def broker(search, pattern):
+    """Picks a broker from the list of them."""
+    p.wait_for("The brokers this node's firmware knows"); p.press("search"); p.adb("shell", "input text " + search); time.sleep(0.5); p.tap(pattern, scroll=False); time.sleep(0.4)
+
+
+def a_broker_is_looked_into_and_changed(t):
+    n = ObserverNode(name="Barn roof"); n.own |= {"wifi.ssid": "Barn", "wifi.pwd": "correct horse", "mqtt.iata": "DEN", "mqtt2.preset": "meshomatic"}
+    n.trouble = {"meshomatic": "disc, dc:4, first_disc:120s, refused: not authorized (5), 12s ago, cf:4"}
+    EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t); time.sleep(3); p.tap("Check its connections again"); p.wait_for("192.168.1.23")
+    p.press("details2", scroll=True); time.sleep(0.6); text = p.words()
+    check("MeshOMatic" in text and "wss://us-east.meshomatic.net:443/mqtt" in text, "the broker is named, with its address"); check("refused: not authorized" in text, "and why it is not connected")
+    check("Signed with the node's own key" in text, "how it logs in is said"); p.shot(os.path.join(SHOTS, "broker-details.png"))
+    p.press("mqtt3.preset", scroll=True); p.wait_for("The brokers this node's firmware knows"); p.press("search"); p.adb("shell", "input text meshom"); time.sleep(0.6); check("Already your broker 2" in p.words(), "a broker cannot be picked twice"); p.back(); time.sleep(0.4)
+    if p.find("The brokers this node's firmware knows"): p.back()
+    p.press("customise2", scroll=True); time.sleep(0.6); check(p.by("review"), "its details can be changed")
+    retype("mqtt2.audience", "map.meshomatic.net"); p.press("review"); text = p.wait_for("Write to the node"); check("map.meshomatic.net" in text and "Another, by its address" in text, "the change is spelled out"); p.press("write"); t.watch.until("Written and read back", 30)
+    check([n.own[f"mqtt2.{k}"] for k in ("preset", "server", "audience")] == ["custom", "wss://us-east.meshomatic.net:443/mqtt", "map.meshomatic.net"], "the node has it")
+
+
+def an_observer_that_starts_slowly(t):
+    """Seen on a real one: asked while it was starting, it echoed the app's question for Meshtastic, which was taken for an answer."""
+    n = ObserverNode(name="Barn roof", boot=8.5, keeps=True); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t); check("Barn roof" in p.words(), "it is waited for when it is plugged in")
+    n.boot = 14; retype("name", "Barn 2"); p.press("review"); p.wait_for("Write to the node"); p.tap("Restart the node afterwards"); p.press("write"); t.watch.until("Restarted and read back", 60, never="running Meshtastic|could not be read"); check("Barn 2" in p.words(), "and after a restart")
 
 
 def an_observer_is_set_up(t):
     n = ObserverNode(name="Barn roof"); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t)
     check("Not on Wi-Fi" in p.words() and "has not been given a Wi-Fi network" in p.words(), "it says that nothing gets out yet, and why"); check(not [c for c in n.commands if "pwd" in c or "password" in c.replace("guest.password", "").replace("ro.password", "") or "token" in c], "no secret was asked for")
-    retype("wifi.ssid", "Barn"); retype("wifi.pwd", "correct horse"); retype("mqtt.iata", "den"); p.press("mqtt3.preset", scroll=True); time.sleep(0.5); p.tap("^meshmapper$")
+    retype("wifi.ssid", "Barn"); retype("wifi.pwd", "correct horse"); retype("mqtt.iata", "den"); p.press("mqtt3.preset", scroll=True); broker("mapper", "^MeshMapper$")
     p.tap("Save to a file") if p.find("Save to a file") else (p.top(), p.tap("Save to a file")); text = p.wait_for("Include the passwords"); check("Wi-Fi password" in text, "saving asks about what was typed"); p.back()
     p.press("review"); text = p.wait_for("Write to the node"); check("will be changed" in text and "correct horse" not in text and "DEN" in text, "the password is not shown again"); check("needs it" in text, "and a restart is advised")
     p.press("write"); t.watch.until("Restarted and read back", 60)
     check([n.own[k] for k in ("wifi.ssid", "wifi.pwd", "mqtt.iata", "mqtt3.preset")] == ["Barn", "correct horse", "DEN", "meshmapper"], "the node has it all")
-    p.top(); time.sleep(2); p.tap("Check its connections again"); text = p.wait_for("reports are getting out"); check("192.168.1.23" in text and "meshmapper" in text and "connected" in text, "and its reports get out")
+    p.top(); time.sleep(2); p.tap("Check its connections again"); text = p.wait_for("reports are getting out"); check("192.168.1.23" in text and "MeshMapper" in text and "connected" in text, "and its reports get out")
 
 
 def a_text_setting_can_be_cleared(t):
@@ -213,6 +270,30 @@ def observers_can_be_found(t):
     n, b = node(t); t.watch.until("ESP32 board"); connect(t); p.press("getObserver", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); text = p.wait_for("Get the latest firmware"); check("report what they hear to MQTT brokers" in text, "it leads to the observer firmware")
 
 
+# ---- a Meshtastic node that reports ----
+
+def a_meshtastic_node_reports_to_a_map(t):
+    n = ReportingNode(); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("Have it report to a map", 60); check("Meshtastic" in p.words(), "node settings says what the node is"); p.press("reportThis")
+    text = t.watch.until("Test Node One", 30); check("2.7.26" in text and "Heltec V3" in text, "the node is read"); check(not p.by("review"), "nothing has changed yet")
+    p.press("wifi", scroll=True); time.sleep(0.4); retype("ssid", "Barn"); retype("psk", "correct horse"); p.press("mqtt", scroll=True); time.sleep(0.4); p.press("server", scroll=True); time.sleep(0.4); p.tap("^Another server$", scroll=False); time.sleep(0.4)
+    retype("address", "mqtt.example.org"); retype("user", "hill"); retype("password", "s3cret"); p.press("review"); text = p.wait_for("Something needs fixing first"); check("Choose a channel" in text, "a node that would report nothing is not written"); p.tap("^Back to the form$", scroll=False)
+    p.press("channel0", scroll=True); time.sleep(0.3); p.press("onMap", scroll=True); time.sleep(0.3); p.shot(os.path.join(SHOTS, "report-form.png")); p.press("review"); text = p.wait_for("Write to the node"); p.shot(os.path.join(SHOTS, "report-review.png"))
+    check("Its Bluetooth goes off" in text, "what Wi-Fi costs is said"); check("horse" not in text and "s3cret" not in text, "no password is shown"); p.press("write"); t.watch.until("Written and read back", 60)
+    net, mqtt = n.setting(5, 4), n.setting(9, 1); check([pb_get(net, i) for i in (1, 3, 4)] == [1, b"Barn", b"correct horse"], "the node has its network"); check([pb_get(mqtt, i) for i in (1, 2, 3, 4, 10)] == [1, b"mqtt.example.org", b"hill", b"s3cret", 1] and pb_get(mqtt, 11, 3) == 1, "its server, and a place on the map")
+    check(pb_get(n.channel(0), 2, 5) == 1 and not pb_get(n.channel(1), 2, 5), "and reports the one channel"); check(pb_get(net, 5) == b"ntp.example.org" and pb_get(mqtt, 11, 2) == 13 and pb_get(n.channel(0), 2, 2) == b"\x01", "what the app does not show is as it was"); check(n.saves == 1 and not n.wrong, "saved once")
+    p.top(); time.sleep(1.5); p.tap("Check its connection again"); text = p.wait_for("reports are getting out", 20); check("192.168.1.23" in text, "and it gets out"); p.shot(os.path.join(SHOTS, "report-done.png"))
+    p.tap("^Log$"); time.sleep(0.6); text = p.words(); check("Barn" not in text.split("Log")[-1] and "example.org" not in text.split("Log")[-1], "the log names neither network nor server")
+
+
+def a_meshtastic_board_without_wifi_uses_a_phone(t):
+    n = ReportingNode(wifi=False); NrfBoard(t.bus, n).plug(); t.watch.until("RAK4631 or RAK3401"); p.tap("^RAK4631$", scroll=False); p.tap("^Node settings$"); p.press("reporting", scroll=True); text = t.watch.until("Test Node One", 40); check("has no Wi-Fi" in text and not p.by("wifi"), "it says so, and offers none")
+    p.press("mqtt", scroll=True); time.sleep(0.4); p.press("channel0", scroll=True); p.press("review"); text = p.wait_for("Write to the node"); check("Through a phone" in text, "the phone does it"); p.press("write"); t.watch.until("Written and read back", 60); check(pb_get(n.setting(9, 1), 9) == 1, "the node is set to")
+
+
+def a_managed_meshtastic_node_is_left_alone(t):
+    n = ReportingNode(managed=True); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.press("reporting", scroll=True); text = t.watch.until("Test Node One", 40); check("Managed node" in text, "it says who is in charge"); p.press("wifi", scroll=True); time.sleep(0.4); check(not p.by("review"), "and nothing can be changed")
+
+
 # ---- console ----
 
 def the_console(t):
@@ -232,6 +313,14 @@ def the_guide_reads_the_chip_and_hands_over_the_board(t):
     first = fits(); check(30 < first < 60, f"the chip alone leaves {first} boards"); p.tap(r"^Heltec \(\d+\)$"); second = fits(); check(second < first, f"the maker leaves {second}")
     p.tap("^Small, black and white$"); check(fits() == 2, "its screen leaves two"); p.press("seeFits"); time.sleep(0.8); p.tap("^This is my board$"); text = p.wait_for("From the guide"); check("Heltec v3" in text, "the flash screen has it")
     t.load("ESP32-S3__heltec_v3-merged.bin", "heltec_v4_repeater-v1.19.0-a292187-merged.bin", "Heltec v4 repeater"); check("you said this board is a Heltec v3" in p.wait_for("Check this"), "and holds the file against it")
+
+
+def the_board_the_firmware_names_comes_first(t):
+    n = MeshCoreNode(board="Heltec V4.3 OLED"); EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Pick from list$"); p.press("askFirmware"); text = t.watch.until("The firmware on it says Heltec V4.3 OLED", 40)
+    at = lambda words: text.index(words); check(at("Heltec v4\n") < at("All of them"), "it is at the top of the list"); p.shot(os.path.join(SHOTS, "pick.png")); p.back()
+    text = p.wait_for("STEP 1"); check("It is a Heltec v4" in text and "Heltec V4.3 OLED" in text, "the main screen offers to confirm it"); p.shot(os.path.join(SHOTS, "confirm.png"))
+    p.tap("^Identify it$"); p.tap("^Ask firmware$"); text = t.watch.until("Is it this one", 40); p.tap("^Read the chip$"); text = t.watch.until("16 MB of flash", 40); check("Is it this one" in text, "and so does the guide, above the boards the chip leaves"); p.shot(os.path.join(SHOTS, "identify.png"))
+    p.press("yes.heltec-v4", scroll=True); text = p.wait_for("STEP 1"); check("Heltec v4" in text and "From the guide" in text, "one tap settles it")
 
 
 def the_guide_asks_the_firmware(t):
@@ -361,4 +450,4 @@ def stopping_part_way(t):
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
 
 
-if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to a_mesh_on_spreading_factor_ten a_new_node_is_taken_through_its_first_steps a_node_in_use_is_not_taken_for_a_new_one an_nrf52_node an_observer_that_starts_slowly a_broker_is_looked_into_and_changed an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found a_meshtastic_node_reports_to_a_map a_meshtastic_board_without_wifi_uses_a_phone a_managed_meshtastic_node_is_left_alone the_console the_guide_reads_the_chip_and_hands_over_the_board the_board_the_firmware_names_comes_first the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")

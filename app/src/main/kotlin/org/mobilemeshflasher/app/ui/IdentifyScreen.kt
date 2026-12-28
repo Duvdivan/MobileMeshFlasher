@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -82,7 +83,9 @@ fun IdentifyScreen(s: IdentifyState, vm: IdentifyViewModel, onPictures: (Board) 
     val count = if (fit.size == 1) "One board fits" else "${fit.size} boards fit"
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val fitsAt = if (clash) 3 else 2                      // where in the list the boards that fit begin
+    // what the firmware says is put first, to confirm with one tap; not if the chip contradicts it
+    val said = s.firmware?.boards.orEmpty().takeIf { it.size in 1..4 && !clash }.orEmpty()
+    val fitsAt = 2 + (if (clash) 1 else 0) + (if (said.isNotEmpty()) 1 else 0)          // where in the list the boards that fit begin
     val higherUp by remember(fitsAt) {
         derivedStateOf {
             // a heading that only just shows at the bottom edge has not been reached yet
@@ -96,6 +99,7 @@ fun IdentifyScreen(s: IdentifyState, vm: IdentifyViewModel, onPictures: (Board) 
         Box(Modifier.page.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, contentPadding = PaddingValues(top = 14.dp, bottom = 20.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item(key = "ask") { AskTheBoard(s, vm) }
+                if (said.isNotEmpty()) item(key = "said") { SaidCard(s.firmware!!.name, said, onPictures, onChoose) }
                 if (clash) item(key = "clash") {
                     Note("The firmware names ${s.firmware!!.boards.joinToString(" / ") { it.label }}, which does not fit the chip. Either the wrong firmware was flashed before, or the published data for that board is wrong. Settle it by looking at the board.", NoteKind.WARNING, title = "The firmware and the chip disagree")
                 }
@@ -148,6 +152,21 @@ fun IdentifyScreen(s: IdentifyState, vm: IdentifyViewModel, onPictures: (Board) 
             androidx.compose.animation.AnimatedVisibility(pool.isNotEmpty() && higherUp, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp), fadeIn(), fadeOut()) {
                 MainButton(count, Modifier.tag("seeFits"), Icon.Down) { scope.launch { list.animateScrollToItem(fitsAt) } }
             }
+        }
+    }
+}
+
+/** The board the firmware names, to confirm or not. */
+@Composable
+private fun SaidCard(name: String?, boards: List<Board>, onPictures: (Board) -> Unit, onChoose: (Board) -> Unit) = Panel(Modifier.tag("said"), Ink.Green.copy(alpha = 0.5f)) {
+    Text(if (boards.size == 1) "Is it this one?" else "Is it one of these?", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleMedium)
+    Small("The firmware on it was built for “${name ?: boards.first().label}”.${if (boards.size > 1) " That name stands for more than one board." else ""}", modifier = Modifier.padding(top = 3.dp))
+    for (b in boards) Column(Modifier.padding(top = 14.dp)) {
+        Text(b.label, color = Ink.White, style = MaterialTheme.typography.titleSmall)
+        BoardGuide.features(b).takeIf { it.isNotEmpty() }?.let { Small(it, Ink.Text, Modifier.padding(top = 2.dp)) }
+        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+            SideButton("Pictures", Modifier.weight(0.7f).heightIn(min = 54.dp), Icon.Picture) { onPictures(b) }
+            MainButton("Yes, it is", Modifier.weight(1f).tag("yes.${b.id}"), Icon.Check) { onChoose(b) }
         }
     }
 }

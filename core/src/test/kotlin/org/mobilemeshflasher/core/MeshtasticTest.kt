@@ -53,6 +53,14 @@ class MeshtasticTest {
         assertNull(MeshtasticSerial(text, FakeClock()).ask())
     }
 
+    @Test fun `a command line that gives the question back is not Meshtastic`() {
+        // a MeshCore node that was still starting when it was asked, and then echoed everything it had been sent
+        val echo = object : FakeLink({ written -> written }) {}
+        assertNull(MeshtasticSerial(echo, FakeClock()).ask(attempts = 1))
+        assertContentEquals(wake + wantConfig, echo.written.toByteArray(), "and it is not sent a goodbye")
+        assertNull(MeshtasticSerial(FakeLink { written -> "Repeater ID: A1\r\nver\r\n".toByteArray() + written + "\r\n  -> Unknown command\r\n".toByteArray() }, FakeClock()).ask())
+    }
+
     @Test fun `an answer arriving a byte at a time, or cut short, is still read`() {
         val reply = golden("meshtastic_reply_new.bin")
         var pending = ByteArray(0)

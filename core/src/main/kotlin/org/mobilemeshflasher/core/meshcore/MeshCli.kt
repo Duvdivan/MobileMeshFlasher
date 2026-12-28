@@ -79,9 +79,12 @@ class MeshCli(private val link: SerialLink, private val clock: Clock = Clock.Sys
     /**
      * True when something that speaks this command line is on the other end. It is asked [attempts] times,
      * 1.5 s apart, because a board that restarted when the port opened is deaf for its first few seconds.
+     * [afterOthers] is for when other questions have been put to it first: if it was only slow to start, those are
+     * still on its line, half typed, and have to be got out of the way.
      */
-    fun isPresent(attempts: Int = 2): Boolean {
+    fun isPresent(attempts: Int = 2, afterOthers: Boolean = false): Boolean {
         link.discardInput()
+        if (afterOthers) { link.write("\r".toByteArray()); clock.sleep(300); link.discardInput() }
         repeat(attempts) { if (send("ver", timeoutMs = 1500) is Reply.Text) return true }
         return false
     }

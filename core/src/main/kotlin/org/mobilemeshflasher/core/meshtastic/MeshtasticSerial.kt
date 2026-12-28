@@ -27,7 +27,7 @@ class MeshtasticInfo(val pioEnv: String?, val hwModel: Int?, val firmwareVersion
  *   DeviceMetadata  1 firmware_version, 9 hw_model
  */
 class MeshtasticSerial(private val link: SerialLink, private val clock: Clock = Clock.System) {
-    private val reader = LinkReader(link, clock)
+    internal val reader = LinkReader(link, clock)
 
     /**
      * Returns what the firmware reported, or null if no Meshtastic frame arrived. The request is sent
@@ -51,6 +51,9 @@ class MeshtasticSerial(private val link: SerialLink, private val clock: Clock = 
                 while (true) {
                     val message = nextFrame(deadline) ?: break
                     val fields = try { Protobuf.read(message) } catch (e: IllegalArgumentException) { continue }
+                    // Everything Meshtastic says is one of its messages inside another. A bare number is this app's own request,
+                    // given back by a MeshCore command line, which echoes what it is sent.
+                    if (fields.none { it.bytes != null && it.number in 2..LAST_KIND } && fields.none { it.number == 7 && it.varint == NONCE }) continue
                     heard = true
                     for (f in fields) when (f.number) {
                         3 -> f.bytes?.let { info ->
@@ -93,7 +96,7 @@ class MeshtasticSerial(private val link: SerialLink, private val clock: Clock = 
         try { Protobuf.read(bytes) } catch (e: IllegalArgumentException) { emptyList() }
 
     /** The next frame's message, skipping anything that is not a frame; null once [deadline] passes. */
-    private fun nextFrame(deadline: Long): ByteArray? {
+    internal fun nextFrame(deadline: Long): ByteArray? {
         while (true) {
             var b = reader.readByte(deadline)
             while (b != START1) { if (b < 0) return null; b = reader.readByte(deadline) }
@@ -112,6 +115,8 @@ class MeshtasticSerial(private val link: SerialLink, private val clock: Clock = 
         const val START1 = 0x94
         const val START2 = 0xC3
         const val MAX_MESSAGE = 512
+        /** The highest field number of FromRadio in mesh.proto, with some to spare. */
+        private const val LAST_KIND = 31
         /** The request id that asks for the node's own configuration without its list of other nodes. */
         const val NONCE = 69420L
 

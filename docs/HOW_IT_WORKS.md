@@ -13,6 +13,8 @@ The front page says what the app does. This is how, and why it does it that way.
 - [Staying alive during a flash](#staying-alive-during-a-flash)
 - [Android's questions about USB](#androids-questions-about-usb)
 - [Node settings](#node-settings)
+- [Meshtastic nodes that report to a map](#meshtastic-nodes-that-report-to-a-map)
+- [Telling what is running](#telling-what-is-running)
 - [Identifying a board](#identifying-a-board)
 - [Where the board list comes from](#where-the-board-list-comes-from)
 - [What has run on real boards](#what-has-run-on-real-boards)
@@ -246,6 +248,15 @@ The form is built from what the node reports. Each field maps to one command fro
 is sent, the node's answer to each command is logged, and the settings are read back afterwards. A setting the
 node's firmware does not have is left off the form, and one the node refuses stays in it, marked.
 
+The **log** is made to be passed on when asking for help, so it leaves out what says where a node is or who runs it: its
+coordinates, owner info, Wi-Fi name, region code and email address, as well as every password. A setting written to one of
+those is logged as done, without its value.
+
+**A new node** is one still under the name its firmware gives every node ("Heltec Repeater"); the names are read from the
+source of MeshCore and of the observer firmware. For one of those the app asks about the radio settings first, then the
+path hash, and marks the admin password. A node never says what its password is, so the app goes by what it has seen: the
+mark stays until a password is set here, or you say there is one. What it remembers for this is kept on the phone.
+
 A **saved settings file** is a small JSON document of names and values. It never contains a node's identity, so
 each node a file is loaded onto keeps its own. Passwords and tokens are included only if you have just typed them and
 agree to store them in plain text.
@@ -253,10 +264,13 @@ agree to store them in plain text.
 **Observers.** Observer firmware is a [community build](https://github.com/agessaman/MeshCore) of a repeater or room
 server that also reports what it hears to MQTT brokers over Wi-Fi. The app asks each node one question (`get
 wifi.ssid`) that only an observer can answer, and then adds its settings to the form: the Wi-Fi network, the region
-code, up to six brokers, and what to report. The brokers offered are the ones that node's own firmware lists. An
-address or login is only asked for when the chosen broker needs one. The Wi-Fi password, broker passwords and tokens
-are never read from the node; you can only type new ones. A card at the top says whether Wi-Fi is joined and which
-brokers are taking its reports, in the node's own words. On a repeater or room server that is not an observer, the end
+code, up to six brokers, and what to report. The brokers offered are the ones that node's own firmware lists. What the
+firmware has set for each (address, login, the audience of its token) is shown under *Details*, from a copy of the
+firmware's list (`core/.../meshcore/BrokerCatalog.kt`, made by `tools/make_brokers.py`), and can be taken as the start of a
+broker of your own, to change any part of it. An address or login is only asked for when the chosen broker needs one. The
+Wi-Fi password, broker passwords and tokens are never read from the node; you can only type new ones. A card at the top
+says whether Wi-Fi is joined and which brokers are taking its reports, and a broker that is not connected says why, in the
+node's own words. On a repeater or room server that is not an observer, the end
 of the form says so and leads to the firmware that makes it one. That firmware lays out the board's storage in its own
 way, so a board that ran something else can lose its settings and key.
 
@@ -293,9 +307,45 @@ bytes. Such a key is as strong as any other. The search works without a node on 
 The regional radio presets are a snapshot of MeshCore's community list. The app does not refresh them; check a preset
 against your local mesh.
 
+## Meshtastic nodes that report to a map
+
+A Meshtastic node with Wi-Fi can pass on what it hears to an MQTT server, with the firmware it has. Meshtastic's own map
+and many local maps and dashboards are fed that way. The app sets up that part of a node and nothing else; the rest is
+the Meshtastic app's business.
+
+Settings travel as Meshtastic's own apps send them, over USB: the node lists its settings when asked for its
+configuration, and takes new ones as admin messages addressed to itself, in one transaction that it saves as a whole. It
+then restarts, is read again, and what it holds is compared with what was sent. A node takes a group of settings whole, so
+what the app has no name for in it (a time server, a fixed address, how exact a place on the map is) is kept byte for byte
+and sent back. What the app sends is compared in the tests with what Meshtastic's own Python library sends.
+
+Worth knowing, from the firmware's source (2.7.26):
+
+- While Wi-Fi is on, an ESP32 node's Bluetooth is off.
+- A board without Wi-Fi can only report through a phone that runs the Meshtastic app and stays connected to it. The app
+  sets it to that.
+- The server gets everything heard on the channels chosen, other people's messages included, and the default channel's key
+  is public. Being shown on the map is a choice of its own, and takes the owner's consent, which the app sets with it.
+- A node that is managed by somebody takes no settings over USB. The app says so and changes nothing.
+
+[PotatoMesh](https://github.com/l5yth/potato-mesh) works the other way round: its own program reads a node over Wi-Fi,
+Bluetooth or USB. For that a node only needs Wi-Fi, or a cable.
+
+The code is in `core/.../meshtastic/MeshtasticNode.kt`, `MeshtasticReporting.kt` and `PbMessage.kt`.
+
+## Telling what is running
+
+A board is asked in the way of each kind of firmware in turn: MeshCore's command line, MeshCore's companions, Meshtastic.
+A MeshCore command line gives back every character it is sent, and an observer can take over ten seconds to start and keeps
+what it is sent until then. So the app does not take its own question, given back, for an answer; it asks for the command
+line once more at the end; and after a restart it asks for nothing else, for up to half a minute. For the same reason a packet of
+the app's own is never counted as an nRF52 bootloader's acknowledgement.
+
 ## Identifying a board
 
-A guide for when USB does not name the board. It never writes to it.
+A guide for when USB does not name the board. It never writes to it. If the firmware on the board says what it was built
+for, that board is put at the top of every list, to confirm with one tap. MeshCore's names for boards are not always the
+ones in the lists ("Heltec V4.3 OLED" is the Heltec v4), so they are read from its source as well.
 
 1. **Read the chip.** Its type and flash size, from the ROM bootloader. That rules out every board built on
    another chip, and those whose firmware is laid out for more flash than the board has.
@@ -343,6 +393,7 @@ written.
 - **From MeshCore's flasher:** names, chip type, the SoftDevice version and bootloader files for nRF52 boards, and
   the firmware file names. The generator stops if the flasher and the firmware repository disagree about a
   board's SoftDevice.
+- **From MeshCore's firmware repository:** what each board's firmware calls the board, and the names new nodes have.
 - **From both firmware repositories:** the USB names boards announce, and what each board's firmware is built to
   drive (screen, radio chip, GPS), read with the board's own build flags by `tools/board_features.py`.
 - **From OTAFIX's `board.h` files:** the Board-ID, USB id and name each bootloader carries.
@@ -352,7 +403,7 @@ For an ESP32 board none of this decides anything about a flash: the chip and its
 
 ```
 python tools/make_catalog.py <MeshCore flasher config.json> <MeshCore checkout> <OTAFIX checkout> \
-                             <Meshtastic hardware-list.json> <Meshtastic firmware checkout>
+                             <Meshtastic hardware-list.json> <Meshtastic firmware checkout> <observer firmware checkout>
 ```
 
 ## Flashing from a phone without this app
@@ -365,7 +416,14 @@ some phones.
 
 ## What has run on real boards
 
-On the owner's phone, in December 2026. With version 2.0:
+On the owner's phone, in December 2026. With version 2.1:
+
+- **An observer**, on an ESP32-S3 board with the chip's own USB: name, location, radio, power, Wi-Fi, region code, password
+  and two more brokers, written in one go to observer firmware 1.19.0.3. MeshMapper and MeshOMatic both receive its
+  reports. It took more than ten seconds to start again, and the app took it for a Meshtastic board meanwhile, which is
+  fixed in 2.2.
+
+With version 2.0:
 
 - **RAK3401** with its own bootloader, running firmware that called it a RAK4631: erased, and flashed with an EasySkyMesh
   repeater.
@@ -386,10 +444,11 @@ With versions 0.6 to 0.9:
 
 **Only run on [simulated boards](BUILDING.md#simulated-boards) so far:** entering the bootloader of boards whose
 firmware runs the USB port, app-only updates and the checks before them, resending damaged blocks and the second go at a
-lower speed, and asking companion and Meshtastic firmware what it is. Also everything new in 2.1: the power settings and
-setting up an observer were tried on simulated nodes written from their firmware's source, and keys found by the search
-were checked with an independent Ed25519 implementation, but not yet given to a real node. Downloads were made from the
-real servers, flashed to simulated boards, and compared with copies fetched separately. Copying to a Pico's drive, and
+lower speed, and asking companion and Meshtastic firmware what it is. The power settings, and what 2.2 adds to setting up
+nodes and brokers and having a Meshtastic node report, were tried on simulated nodes written from their firmware's source, and keys found by the search were
+checked with an independent Ed25519 implementation, but not yet given to a real node. Downloads were also made from the real
+servers, flashed to simulated boards, and compared with copies fetched separately. That MeshOMatic's broker takes a login
+made the way the firmware makes it, at both its addresses, was checked with a key made for the purpose. Copying to a Pico's drive, and
 asking a Pico to show it, have never been tried with a real Pico.
 
 If a flash or the erase stops part-way, both kinds of chip stay recoverable over USB: the ESP32's ROM bootloader

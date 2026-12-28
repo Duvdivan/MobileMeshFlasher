@@ -63,7 +63,7 @@ import org.mobilemeshflasher.app.flash.NextStep
 import org.mobilemeshflasher.app.flash.Outcome
 import org.mobilemeshflasher.app.flash.StepState
 
-class RunActions(val stop: () -> Unit, /** The result is on the screen. */ val seen: () -> Unit, val done: () -> Unit, val again: () -> Unit, val settings: () -> Unit, val firmware: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class RunActions(val stop: () -> Unit, /** The result is on the screen. */ val seen: () -> Unit, val done: () -> Unit, val again: () -> Unit, val settings: () -> Unit, val reporting: () -> Unit, val firmware: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
 
 /** A flash under way, and then how it ended. It takes the whole screen: nothing else should be done meanwhile. [asked]: Android wants an answer about the board. */
 @Composable
@@ -220,7 +220,10 @@ private fun Ending(run: FlashRun, act: RunActions) = Column(Modifier.fillMaxWidt
     }
     when (run.next) {
         NextStep.MESHCORE_APP -> Small("Next, set it up from the MeshCore app. To flash the same file onto another board, plug that one in.")
-        NextStep.MESHTASTIC_APP -> Small("Next, set it up from the Meshtastic app. To flash the same file onto another board, plug that one in.")
+        NextStep.MESHTASTIC_APP -> {
+            Small("Next, set it up from the Meshtastic app. To flash the same file onto another board, plug that one in.")
+            SideButton("Have it report to a map", Modifier.fillMaxWidth().tag("reportThis"), Icon.Cloud, onClick = act.reporting)
+        }
         else -> {}
     }
     when (run.next) {

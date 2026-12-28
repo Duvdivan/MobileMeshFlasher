@@ -10,6 +10,7 @@ Nothing here comes from memory of what a board is. Each fact is read from a publ
                                   for nRF52 boards, the SoftDevice version
   Meshtastic firmware repository  boards/*.json: the name each nRF52 board's firmware announces on USB
   both firmware repositories      what each board's firmware drives: screen, radio chip, GPS (board_features.py)
+  MeshCore firmware repository    variants/*: what each board's firmware calls the board, and the names nodes start with
 
 The two projects list much of the same hardware under slightly different names. Entries are merged into one
 when the app would treat them identically (same chip family and layout) and their names are the same once
@@ -17,12 +18,15 @@ maker names and filler words are set aside. Because merged entries are flashed t
 could only ever mislabel a row, never change what is written.
 
 Usage:
-  python tools/make_catalog.py <config.json> <MeshCore checkout> <OTAFIX bootloader checkout> <hardware-list.json> <Meshtastic firmware checkout>
+  python tools/make_catalog.py <config.json> <MeshCore checkout> <OTAFIX bootloader checkout> <hardware-list.json> <Meshtastic firmware checkout> [<checkout of a MeshCore fork>...]
+
+A fork, such as the observer firmware's agessaman/MeshCore, is only read for the names its nodes start with.
 """
 import json, os, re, sys, glob, collections
 import board_features as bf
 
 config_path, meshcore, otafix, meshtastic_list, meshtastic_fw = sys.argv[1:6]
+forks = sys.argv[6:]
 cfg = json.load(open(config_path, encoding="utf-8"))
 makers = {k: (v.get("name") if isinstance(v, dict) else v) for k, v in (cfg.get("maker") or {}).items()}
 
@@ -176,6 +180,28 @@ def build_names(device):
     """The opening of the device's firmware file names, up to the role: "heltec_v4_r8" for heltec_v4_r8_repeater-v1.19.0-….bin."""
     return sorted({ROLE_WORDS.sub("", e).lower() for e in device_envs(device) if ROLE_WORDS.search(e)})
 
+def said_names():
+    """What the firmware of each build environment answers to `board`: the strings its getManufacturerName can return.
+
+    A variant that is built for a board with and without a colour screen chooses between names that end in TFT and OLED
+    when it is compiled, so each environment keeps the names for its own screen.
+    """
+    out = {}
+    for ini in glob.glob(os.path.join(meshcore, "variants", "*", "platformio.ini")):
+        names = []
+        for path in sorted(glob.glob(os.path.join(os.path.dirname(ini), "*.h")) + glob.glob(os.path.join(os.path.dirname(ini), "*.cpp"))):
+            text = open(path, encoding="utf-8", errors="replace").read()
+            for m in re.finditer(r"getManufacturerName\s*\(\s*\)\s*const[^{;]*\{", text):
+                depth, at = 1, m.end()
+                while depth and at < len(text): depth += {"{": 1, "}": -1}.get(text[at], 0); at += 1
+                names += [n for r in re.findall(r"return\b([^;]*);", text[m.end():at]) for n in re.findall(r'"([^"]+)"', r) if n not in names]
+        for env in re.findall(r"^\[env:([^\]]+)\]", open(ini, encoding="utf-8", errors="replace").read(), re.M):
+            colour = "tft" in env.lower()
+            out[env] = [n for n in names if not (n.endswith(" OLED") and colour) and not (n.endswith(" TFT") and not colour)]
+    return out
+
+SAID = said_names()
+
 rows, notes = [], []
 for d in cfg["device"]:
     slug = re.sub(r"[^a-z0-9]+", "-", d["name"].lower()).strip("-")
@@ -186,6 +212,7 @@ for d in cfg["device"]:
     *row["features"], strange = bf.meshcore_features(mc_sections, ["env:" + e for e in device_envs(d)])
     if strange: notes.append(f"{d['name']}: screen driver(s) not classified: {', '.join(strange)}")
     row["builds"] = build_names(d)
+    row["said"] = sorted({n for e in device_envs(d) for n in SAID.get(e, [])})
     if d["type"] == "nrf52":
         bj = board_json(d) or {}
         build = bj.get("build", {})
@@ -388,6 +415,20 @@ for r in rows:
 for b in sorted(claims):
     if len(claims[b]) == 1: lines.append(f"    {kt(b)} to {kt(next(iter(claims[b])))},")
     else: notes.append(f"file names opening “{b}” are offered for several boards ({', '.join(sorted(claims[b]))}), so they name none")
+lines += [")", "",
+          "/** What MeshCore's firmware calls the board it was built for, and the boards in this list that can be. Some names stand for several. */",
+          "internal val generatedMeshCoreNames: Map<String, List<String>> = mapOf("]
+said = collections.defaultdict(list)
+for r in rows:
+    for n in r.get("said", []): said[n].append(r["id"])
+for n in sorted(said, key=str.lower): lines.append(f"    {kt(n)} to listOf({', '.join(kt(i) for i in said[n])}),")
+lines += [")", "",
+          "/** The names MeshCore repeaters, room servers and sensors carry until they are given one. */",
+          "internal val generatedFirstNames: Set<String> = setOf("]
+first_names = {m for source in [meshcore] + forks for ini in glob.glob(os.path.join(source, "variants", "*", "platformio.ini")) for m in re.findall(r"""-D\s*ADVERT_NAME='"([^"]+)"'""", open(ini, encoding="utf-8", errors="replace").read())}
+first_names |= {m for f in glob.glob(os.path.join(meshcore, "examples", "simple_*", "*.*")) for m in re.findall(r'#\s*define\s+ADVERT_NAME\s+"([^"]+)"', open(f, encoding="utf-8", errors="replace").read())}
+first_names = sorted((n for n in first_names if "@@" not in n), key=str.lower)
+for i in range(0, len(first_names), 8): lines.append("    " + " ".join(kt(n) + "," for n in first_names[i:i + 8]))
 lines += [")", ""]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "main", "kotlin", "org", "mobilemeshflasher", "core", "BoardCatalog.kt")
 open(out, "w", encoding="utf-8", newline="\n").write("\n".join(lines))

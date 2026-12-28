@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +42,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,7 @@ import org.mobilemeshflasher.app.flash.Unsure
 import org.mobilemeshflasher.app.identify.IdentifyViewModel
 import org.mobilemeshflasher.app.map.OpenStreetMap
 import org.mobilemeshflasher.app.node.NodeViewModel
+import org.mobilemeshflasher.app.node.ReportingViewModel
 import org.mobilemeshflasher.core.BoardChoice
 import org.mobilemeshflasher.core.BoardGuide
 import org.mobilemeshflasher.core.DriveInfo
@@ -62,10 +67,10 @@ import org.mobilemeshflasher.core.Lookalikes
 import org.mobilemeshflasher.core.Publisher
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 
-private enum class Place { FLASH, NODE, CONSOLE, IDENTIFY, BOARDS, PRESETS, MAP, DOWNLOAD }
+private enum class Place { FLASH, NODE, CONSOLE, IDENTIFY, BOARDS, PRESETS, MAP, BROKER, REPORTING, DOWNLOAD }
 
 /** The screens that open on top of the node settings and come back to them. */
-private val overNode = setOf(Place.PRESETS, Place.MAP)
+private val overNode = setOf(Place.PRESETS, Place.MAP, Place.BROKER)
 
 /** Hands text to another app: the share sheet. */
 private fun Context.share(title: String, text: String) =
@@ -95,6 +100,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     val node = viewModel<NodeViewModel>()
     val console = viewModel<ConsoleViewModel>()
     val identify = viewModel<IdentifyViewModel>()
+    val reporting = viewModel<ReportingViewModel>()
 
     val a by flasher.assessment.collectAsStateWithLifecycle()
     val run by flasher.run.collectAsStateWithLifecycle()
@@ -131,12 +137,15 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     /** The screen that wants to go online, while the person is being asked; [Place.FLASH] when the switch itself was tapped. */
     var wantsOnline by rememberSaveable { mutableStateOf<Place?>(null) }
     var publisher by rememberSaveable { mutableStateOf(Publisher.MESHCORE) }
+    /** Which of an observer's brokers is being chosen. */
+    var slot by rememberSaveable { mutableStateOf(1) }
     val keeper = rememberSaveableStateHolder()
 
     fun go(to: Place) {
         // one serial port, one user of it: a screen that is left lets go of the board
         if (place == Place.NODE && to !in overNode) node.release()
         if (place == Place.CONSOLE) console.disconnect()
+        if (place == Place.REPORTING) reporting.release()
         // a screen that is left for good starts afresh next time; the main one, and settings behind the presets, keep their place
         if (place != Place.FLASH && to == Place.FLASH) keeper.removeState(place.name)
         place = to
@@ -165,7 +174,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
         }, label = "place") { here ->
             keeper.SaveableStateProvider(here.name) { when (here) {
                 Place.FLASH -> FlashScreen(a, reading, bundle, log, online, FlashScreenActions(
-                    settings = { go(Place.NODE) }, console = { go(Place.CONSOLE) }, identify = { go(Place.IDENTIFY) }, chooseBoard = { go(Place.BOARDS) }, forgetBoard = { flasher.choose(null) }, look = flasher::look,
+                    settings = { go(Place.NODE) }, console = { go(Place.CONSOLE) }, identify = { go(Place.IDENTIFY) }, chooseBoard = { go(Place.BOARDS) }, confirmBoard = { flasher.choose(BoardChoice(it, fromFirmware = true)) }, forgetBoard = { flasher.choose(null) }, look = flasher::look,
                     risk = { risk = true }, repo = { context.browse(MainActivity.REPO_URL) }, flash = { if (a.usesDrive) driveHowTo = true else if (flasher.boardIsSettled()) confirming = true },
                     copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) },
                     online = { if (it) wantsOnline = Place.FLASH else app.web.allow(false) },
@@ -176,9 +185,14 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                     val lines by node.log.lines.collectAsStateWithLifecycle()
                     NodeScreen(s, node, lines, NodeActions(
                         load = { loadSettings.launch(anything) }, save = { if (node.typedSecrets.isNotEmpty()) askPassword = true else { withPassword = false; saveSettings.launch(node.fileName()) } },
-                        copy = { label, text, secret -> context.copy(label, text, secret) }, presets = { place = Place.PRESETS }, map = { goOnline(Place.MAP) }, observer = { publisher = Publisher.OBSERVER; goOnline(Place.DOWNLOAD) }, console = { go(Place.CONSOLE) },
+                        copy = { label, text, secret -> context.copy(label, text, secret) }, presets = { place = Place.PRESETS }, map = { goOnline(Place.MAP) }, broker = { slot = it; place = Place.BROKER }, observer = { publisher = Publisher.OBSERVER; goOnline(Place.DOWNLOAD) }, reporting = { go(Place.REPORTING); reporting.connect() }, console = { go(Place.CONSOLE) },
                         copyLog = { context.copy("Log", node.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher settings log", node.log.toShare()) },
                     )) { go(Place.FLASH) }
+                }
+                Place.REPORTING -> {
+                    val s by reporting.state.collectAsStateWithLifecycle()
+                    val lines by reporting.log.lines.collectAsStateWithLifecycle()
+                    ReportingScreen(s, reporting, lines, { context.copy("Log", reporting.log.toShare()) }, { context.share("Mobile Mesh Flasher reporting log", reporting.log.toShare()) }) { go(Place.FLASH) }
                 }
                 Place.PRESETS -> {
                     val s by node.state.collectAsStateWithLifecycle()
@@ -186,14 +200,21 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                     BackHandler { place = Place.NODE }
                     PresetPicker(field.normalise(s.shown(field)), { node.edit(field, it.radio); place = Place.NODE }) { place = Place.NODE }
                 }
+                Place.BROKER -> {
+                    val s by node.state.collectAsStateWithLifecycle()
+                    fun close() { keeper.removeState(Place.BROKER.name); place = Place.NODE }
+                    BackHandler(onBack = ::close)
+                    BrokerPicker(s, slot, { field, name -> node.edit(field, name); close() }, ::close)
+                }
                 Place.MAP -> {
                     val s by node.state.collectAsStateWithLifecycle()
                     BackHandler { keeper.removeState(Place.MAP.name); place = Place.NODE }
                     MapScreen(app.map, s.place, { context.browse(OpenStreetMap.CREDIT_URL) }, { node.setPlace(it); keeper.removeState(Place.MAP.name); place = Place.NODE }) { keeper.removeState(Place.MAP.name); place = Place.NODE }
                 }
                 Place.DOWNLOAD -> {
+                    val asking by identify.state.collectAsStateWithLifecycle()
                     BackHandler { go(Place.FLASH) }
-                    DownloadScreen(a, app.downloads, publisher, { flasher.fetch(it, app.downloads); go(Place.FLASH) }, { context.browse(it) }) { go(Place.FLASH) }
+                    DownloadScreen(a, asking, identify::askFirmware, app.downloads, publisher, { flasher.fetch(it, app.downloads); go(Place.FLASH) }, { context.browse(it) }) { go(Place.FLASH) }
                 }
                 Place.CONSOLE -> {
                     val s by console.state.collectAsStateWithLifecycle()
@@ -206,8 +227,9 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                     IdentifyScreen(s, identify, { picturesOf = it }, { flasher.choose(BoardChoice(it, fromGuide = true)); go(Place.FLASH) }) { go(Place.FLASH) }
                 }
                 Place.BOARDS -> {
+                    val asking by identify.state.collectAsStateWithLifecycle()
                     BackHandler { go(Place.FLASH) }
-                    BoardPicker(a, { flasher.choose(BoardChoice(it)); go(Place.FLASH) }) { go(Place.FLASH) }
+                    BoardPicker(a, asking, identify::askFirmware, { flasher.choose(BoardChoice(it)); go(Place.FLASH) }) { go(Place.FLASH) }
                 }
             } }
         }
@@ -224,6 +246,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
             RunScreen(r, asked, log, RunActions(
                 stop = flasher::stop, seen = flasher::markSeen, done = flasher::dismissRun, again = { flasher.dismissRun(); flasher.flash() },
                 settings = { flasher.dismissRun(); go(Place.NODE); node.connect() },
+                reporting = { flasher.dismissRun(); go(Place.REPORTING); reporting.connect() },
                 firmware = { flasher.dismissRun(); flasher.clearFile(); if (online) { publisher = Publisher.MESHCORE; go(Place.DOWNLOAD) } else { go(Place.FLASH); pickFile.launch(anything) } },
                 copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) },
             ))
@@ -277,9 +300,12 @@ private fun AskWhichBoard(u: Unsure, askFirmware: () -> Unit, onAnswer: (Lookali
 private fun Sources(onOpen: (String) -> Unit, onClose: () -> Unit) =
     Sheet("Where to get firmware", onClose, Icon.Save, buttons = { SideButton("Close", Modifier.weight(1f), onClick = onClose) }) {
         Body("Each opens in your browser. Download the file, then open it with this app, or come back and choose it.", Ink.Muted)
-        FirmwareSources.all.forEachIndexed { i, s ->
-            if (i > 0) HorizontalDivider(color = Ink.Line)
-            LinkRow(s.name, s.about, s.url.removePrefix("https://")) { onOpen(s.url) }
+        for ((family, some) in FirmwareSources.all.groupBy { it.family }) {
+            Text(family.label, Modifier.semantics { heading() }.padding(top = 4.dp), color = Ink.Blue, style = MaterialTheme.typography.titleSmall)
+            some.forEachIndexed { i, s ->
+                if (i > 0) HorizontalDivider(color = Ink.Line)
+                LinkRow(s.name, s.about, s.url.removePrefix("https://")) { onOpen(s.url) }
+            }
         }
         HorizontalDivider(color = Ink.Line)
         Small("Community firmware is made and supported by its own authors.")

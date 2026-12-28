@@ -62,7 +62,7 @@ It works because the emulator's kernel has a USB/IP client. A small program in t
 kernel a network connection, and `usbip.py` answers on the other end as a USB device would. `boards.py` has the
 boards: ESP32 boards with a CP210x, a CH340, the chip's own port, or a port run by the firmware, with a ROM
 bootloader and flash behind it; and nRF52 boards with an Adafruit-style bootloader. They run a MeshCore node, a
-MeshCore companion, an observer, a PowerSaving build or a Meshtastic node, and can be told to misbehave: lose an answer, corrupt a byte, turn
+MeshCore companion, an observer, a PowerSaving build or a Meshtastic node that keeps its settings, and can be told to misbehave: lose an answer, corrupt a byte, turn
 firmware down, or have the cable pulled part-way.
 
 ```

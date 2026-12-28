@@ -47,16 +47,25 @@ class NrfSerialDfu(
         return out.toByteArray()
     }
 
-    /** Waits for the bootloader's acknowledgement frame. Returns false if none arrives in time. */
+    /**
+     * Waits for the bootloader's acknowledgement frame. Returns false if none arrives in time. A packet of the kind sent
+     * here is not one: MeshCore's command line gives back whatever it is sent, and firmware that ignored the request to
+     * enter the bootloader would otherwise seem to be taking the update.
+     */
     private fun awaitAck(): Boolean {
         val deadline = clock.now() + ACK_TIMEOUT_MS
-        var marks = 0
-        while (marks < 2) {
+        var frame: ByteArrayOutputStream? = null
+        while (true) {
             val b = reader.readByte(deadline)
             if (b < 0) return false
-            if (b == 0xC0) marks++
+            if (b != 0xC0) { frame?.write(b); continue }
+            val held = frame?.toByteArray()
+            when {
+                held == null -> frame = ByteArrayOutputStream()
+                held.size > 4 && (held[1].toInt() and 0x0F) == PACKET_TYPE -> frame = null
+                else -> return true
+            }
         }
-        return true
     }
 
     private fun send(payload: ByteArray, what: String) {

@@ -232,4 +232,40 @@ class MeshCoreConfigTest {
         assertTrue(results.all { it.ok })
         assertEquals(setOf("set name Hill 1", "set radio 910.525,62.5,7,5", "set tx 20", "set flood.max 32"), fresh.commands.toSet())
     }
+
+    @Test fun `what says where a node is, or who runs it, stays out of the log`() {
+        fun log(key: String, value: String) = MeshCoreFields.byKey(key)!!.forLog(value)
+        for (key in listOf("lat", "lon", "owner.info", "wifi.ssid", "mqtt.iata", "mqtt3.iata", "mqtt.email", "mqtt.owner", "mqtt2.username")) assertEquals("(left out of the log)", log(key, "48.858"), key)
+        for (key in listOf("password", "wifi.pwd", "mqtt1.password", "mqtt1.token")) assertEquals("(hidden)", log(key, "x"), key)
+        assertEquals("“3 bytes”", log("path.hash.mode", "2")); assertEquals("“MeshOMatic”", log("mqtt3.preset", "meshomatic")); assertEquals("“22”", log("tx", "22"))
+    }
+
+    @Test fun `a node that was slow to start is found with other questions still on its line`() {
+        val node = FakeMeshNode()
+        node.write("ver\r".toByteArray()); node.write(byteArrayOf(0x94.toByte(), 0xC3.toByte(), 0, 4, 0x18)); node.commands.clear()
+        assertTrue(MeshCli(node.link, FakeClock()).isPresent(attempts = 1, afterOthers = true))
+        assertEquals("ver", node.commands.last())
+    }
+
+    /** Reported by a user on a mesh that runs SF10: up to 2.1.1 the app read that as 1, and would not write it either. */
+    @Test fun `every spreading factor, coding rate and bandwidth is read as it is`() {
+        val radio = MeshCoreFields.byKey("radio")!!
+        for (sf in 5..12) for (cr in 5..8) for (bw in MeshCoreFields.bandwidths) {
+            val read = radio.normalise("910.5250244,$bw,$sf,$cr")
+            assertEquals("910.525,$bw,$sf,$cr", read); assertNull(radio.problemWith(read))
+        }
+        assertEquals("920,250,10,5", radio.normalise("920.0000000,250.00,10,5"))
+        for (p in MeshCoreFields.presets) { assertEquals(p.radio, radio.normalise(p.radio), p.title); assertNull(radio.problemWith(p.radio), p.title) }
+    }
+
+    @Test fun `a node on SF10 is read, left alone, and can be set to SF10`() {
+        val node = FakeMeshNode(); node.settings["radio"] = "915.7999878,250.0,10,5"
+        val config = NodeConfig(MeshCli(node.link, FakeClock())); val radio = listOf(MeshCoreFields.byKey("radio")!!)
+        val read = config.readAll(radio)
+        assertEquals(Reading.Value("915.8,250,10,5"), read["radio"])
+        assertTrue(config.changes(mapOf("radio" to "915.8,250,10,5"), read, radio).isEmpty(), "nothing to write")
+        node.settings["radio"] = "910.525,62.5,7,5"; node.commands.clear()
+        assertTrue(config.write(config.changes(mapOf("radio" to "915.8,250,10,5"), config.readAll(radio), radio)).single().ok)
+        assertEquals("set radio 915.8,250,10,5", node.commands.last())
+    }
 }

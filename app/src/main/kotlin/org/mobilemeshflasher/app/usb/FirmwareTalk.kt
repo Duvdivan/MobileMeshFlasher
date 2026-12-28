@@ -21,14 +21,18 @@ object FirmwareTalk {
     /**
      * Finds out what is running, by asking each kind of firmware in its own way. None of the questions
      * changes anything on the node. The order matters: a command line would keep the other two questions as
-     * half-typed text, so they are only asked once it is clear there is none.
+     * half-typed text, so they are only asked once it is clear there is none. An observer can take over ten seconds to
+     * start, though, and keeps what it is sent until then; so the command line is asked for once more at the end.
+     * With [restarted] a node that has a command line has just been told to restart, so nothing else is asked.
      */
-    fun identify(link: SerialLink): Running {
+    fun identify(link: SerialLink, restarted: Boolean = false): Running {
         val cli = MeshCli(link)
-        if (cli.isPresent(attempts = 3)) return Running.CommandLine(cli)
+        if (cli.isPresent(attempts = if (restarted) 25 else 3)) return Running.CommandLine(cli)
+        if (restarted) return Running.Silent
         CompanionSerial(link).ask()?.let { return Running.Companion(it) }
         // by now a board that restarted when the port opened has had six seconds, so once is enough
         MeshtasticSerial(link).ask(attempts = 1, waitMs = 4000)?.let { return Running.Meshtastic(it) }
+        if (cli.isPresent(attempts = 2, afterOthers = true)) return Running.CommandLine(cli)
         return Running.Silent
     }
 }

@@ -125,4 +125,16 @@ class CatalogTest {
         kotlin.test.assertNull(Firmware("bl.uf2", golden("bootloader_rak4631_otafix2.2.uf2")).problemFor(gat))
         assertNotNull(Firmware("bl.uf2", golden("bootloader_rak3401_otafix2.3.uf2")).problemFor(gat))
     }
+
+    @Test fun `the board is found under the name its firmware gives it`() {
+        fun ids(said: String?) = Boards.named(said).map { it.id }
+        assertEquals(listOf("heltec-v4"), ids("Heltec V4.3 OLED")); assertEquals(listOf("heltec-v4"), ids("Heltec V4 OLED"))
+        assertEquals(listOf("heltec-v4-expansion-kit-touch"), ids("Heltec V4.3 TFT")); assertEquals(listOf("heltec-v4-r8"), ids("Heltec V4 R8 OLED"))
+        assertEquals(listOf("heltec-v3", "heltec-wsl3"), ids("Heltec V3"), "both carry the same firmware")
+        assertEquals(listOf("rak-wisblock-wismesh-rak-4631"), ids("RAK 4631"))
+        assertEquals(listOf("heltec-v4"), ids("Heltec V4.7 OLED"), "a revision newer than the list")
+        assertEquals(emptyList(), ids("Toaster V4.7")); assertEquals(emptyList(), ids("")); assertEquals(emptyList(), ids(null))
+        for ((said, boards) in generatedMeshCoreNames) assertTrue(ids(said).containsAll(boards) && boards.isNotEmpty(), said)
+        assertEquals(listOf("Heltec V4 OLED", "Heltec V4.3 OLED"), Boards.saidNames(Boards.byId("heltec-v4")!!))
+    }
 }

@@ -6,13 +6,28 @@ class ReleaseFile(val name: String, val size: Long, val url: String, val sha256:
 /** One release as published: [tag] names it, and [published] is its date, as 2026-12-03. */
 class Release(val tag: String, val published: String, val prerelease: Boolean, val files: List<ReleaseFile>)
 
+/** The kinds of firmware there are, as the lists are divided. */
+enum class FirmwareFamily(val label: String) { MESHCORE("MeshCore"), MESHTASTIC("Meshtastic"), BOOTLOADER("Bootloaders") }
+
 /** Where firmware can be fetched from without leaving the app. Only what a publisher calls a stable release is offered. */
-enum class Publisher(val label: String, val about: String, /** Where its releases are, on GitHub; null if they are kept elsewhere. */ val repo: String?) {
-    MESHCORE("MeshCore", "The official releases.", "meshcore-dev/MeshCore"),
-    MESHTASTIC("Meshtastic", "The official releases.", "meshtastic/firmware"),
-    OBSERVER("Observer", "Community MeshCore repeaters and room servers that also report what they hear to MQTT brokers, over the board's Wi-Fi. After flashing, set the Wi-Fi and brokers in Node settings.", null),
-    ZEPHCORE("ZephCore", "A community port of MeshCore to Zephyr. Settings do not carry over to or from MeshCore's own firmware.", "liquidraver/ZephCore"),
-    OTAFIX("Bootloaders", "OTAFIX bootloader updates for nRF52 boards. Flash the firmware you want afterwards.", "oltaco/Adafruit_nRF52_Bootloader_OTAFIX"),
+enum class Publisher(
+    val family: FirmwareFamily,
+    /** Its name among others of its [family]. */
+    val label: String,
+    /** Its name by itself. */
+    val title: String,
+    val about: String,
+    /** Who makes it, and where to see more. */
+    val by: String, val home: String,
+    /** Where its releases are, on GitHub; null if they are kept elsewhere. */
+    val repo: String?,
+) {
+    MESHCORE(FirmwareFamily.MESHCORE, "Official", "MeshCore", "The MeshCore project's own releases.", "the MeshCore project", "https://github.com/meshcore-dev/MeshCore", "meshcore-dev/MeshCore"),
+    OBSERVER(FirmwareFamily.MESHCORE, "Observer", "MeshCore observer", "Community repeaters and room servers that also report what they hear to MQTT brokers, over the board's Wi-Fi. After flashing, set the Wi-Fi and brokers in Node settings.",
+        "agessaman", "https://github.com/agessaman/MeshCore", null),
+    ZEPHCORE(FirmwareFamily.MESHCORE, "ZephCore", "ZephCore", "A community port of MeshCore to Zephyr. Settings do not carry over to or from MeshCore's own firmware.", "liquidraver", "https://github.com/liquidraver/ZephCore", "liquidraver/ZephCore"),
+    MESHTASTIC(FirmwareFamily.MESHTASTIC, "Official", "Meshtastic", "The Meshtastic project's own releases. One firmware does every role; the role is set in the Meshtastic app.", "the Meshtastic project", "https://github.com/meshtastic/firmware", "meshtastic/firmware"),
+    OTAFIX(FirmwareFamily.BOOTLOADER, "OTAFIX", "OTAFIX bootloader", "Bootloader updates for nRF52 boards. Flash the firmware you want afterwards.", "oltaco", "https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX", "oltaco/Adafruit_nRF52_Bootloader_OTAFIX"),
 }
 
 /** A file, or for Meshtastic a few files out of a release zip, that a publisher has for one board. */

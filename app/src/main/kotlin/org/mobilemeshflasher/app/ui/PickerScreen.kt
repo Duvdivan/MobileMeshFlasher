@@ -38,15 +38,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import org.mobilemeshflasher.app.flash.BundleState
+import org.mobilemeshflasher.app.identify.IdentifyState
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.Board
+import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 import org.mobilemeshflasher.core.meshcore.RadioPreset
 
 /** One line of a list to pick from. [words] is what the search box looks through. */
-internal class Pick(val title: String, val about: String?, val words: String, val chosen: Boolean, val onPick: () -> Unit)
+internal class Pick(val title: String, val about: String?, val words: String, val chosen: Boolean, val enabled: Boolean = true, val onPick: () -> Unit)
 
 /** A chip that filters a list. */
 @Composable
@@ -75,9 +77,9 @@ internal fun PickList(title: String, about: String, hint: String, first: Pair<St
         if (instead != null) Column(Modifier.page.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), content = instead)
         else LazyColumn(Modifier.page.weight(1f), contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             if (top.isNotEmpty()) {
-                item { Heading(first!!.first) }
+                if (first!!.first.isNotEmpty()) item { Heading(first.first) }
                 items(top) { Line(it) }
-                if (more.isNotEmpty()) item { Heading("All of them") }
+                if (more.isNotEmpty() && first.first.isNotEmpty()) item { Heading("All of them") }
             }
             items(more) { Line(it) }
             if (top.isEmpty() && more.isEmpty()) item { Body("Nothing here matches “$typed”.", Ink.Muted, Modifier.padding(24.dp)) }
@@ -89,10 +91,10 @@ internal fun PickList(title: String, about: String, hint: String, first: Pair<St
 private fun Heading(text: String) = Text(text, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp), color = Ink.Blue, style = MaterialTheme.typography.labelMedium)
 
 @Composable
-private fun Line(r: Pick) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = r.onPick)) {
+private fun Line(r: Pick) = Column(Modifier.fillMaxWidth().clickable(r.enabled, role = Role.Button, onClick = r.onPick)) {
     Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(r.title, color = if (r.chosen) Ink.Blue else Ink.White, style = MaterialTheme.typography.titleSmall)
+            Text(r.title, color = if (r.chosen) Ink.Blue else if (r.enabled) Ink.White else Ink.Muted, style = MaterialTheme.typography.titleSmall)
             if (r.about != null) Small(r.about, modifier = Modifier.padding(top = 1.dp))
         }
         if (r.chosen) Glyph(Icon.Check, Ink.Blue)
@@ -104,20 +106,34 @@ private fun family(f: ChipFamily) = when (f) { ChipFamily.ESP32 -> "ESP32"; Chip
 
 /** Every board the app knows. It opens on the kind that is plugged in. */
 @Composable
-fun BoardPicker(a: Assessment, onPick: (Board) -> Unit, onBack: () -> Unit) {
+fun BoardPicker(a: Assessment, asking: IdentifyState, onAsk: () -> Unit, onPick: (Board) -> Unit, onBack: () -> Unit) {
     var shown by rememberSaveable { mutableStateOf(a.devices.firstOrNull()?.certainFamily ?: a.board?.family) }
-    fun row(b: Board) = Pick(b.label, listOfNotNull(b.otherNames.takeIf { it.isNotEmpty() }?.let { "also ${it.joinToString(", ")}" }, b.chip?.label ?: family(b.family)).joinToString("  ·  "),
-        (listOf(b.label, b.maker, family(b.family), b.chip?.label.orEmpty()) + b.aliases).joinToString(" ").lowercase(), a.setup.choice?.board?.id == b.id) { onPick(b) }
+    fun row(b: Board) = Pick(b.label, listOfNotNull((b.otherNames + Boards.saidNames(b)).takeIf { it.isNotEmpty() }?.let { "also ${it.joinToString(", ")}" }, b.chip?.label ?: family(b.family)).joinToString("  ·  "),
+        (listOf(b.label, b.maker, family(b.family), b.chip?.label.orEmpty()) + b.aliases + Boards.saidNames(b)).joinToString(" ").lowercase(), a.setup.choice?.board?.id == b.id) { onPick(b) }
     val rows = remember(shown) {
         val other = listOf(Boards.otherEsp32 to "Another ESP32 board", Boards.otherNrf52 to "Another nRF52 board", Boards.anyPico to "Another Pico board")
             .filter { shown == null || it.first.family == shown }.map { (b, t) -> Pick(t, "Not in this list", "$t other another".lowercase(), a.setup.choice?.board === b) { onPick(b) } }
         Boards.all.filter { it.source.isNotEmpty() && (shown == null || it.family == shown) }.map(::row) + other
     }
-    PickList("Pick your board", "Go by the name printed on it", "Heltec V3, T-Beam, RAK4631…", null, rows, onBack) {
+    val likely = likelyBoards(a)
+    val top = likely.filter { it.source.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { l -> (if (a.setup.said != null) "The firmware on it says ${a.setup.said!!.words}" else "Matches the board on the cable") to l.map(::row) }
+    PickList("Pick your board", "Go by the name printed on it", "Heltec V3, T-Beam, RAK4631…", top, if (top == null) rows else rows.filter { r -> top.second.none { it.title == r.title } }, onBack, filters = {
+        AskFirmwareRow(a, asking, onAsk)
         Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
             Filter("All", shown == null) { shown = null }
             for (f in ChipFamily.entries) Filter(family(f), shown == f) { shown = f }
         }
+    })
+}
+
+/** Offers to ask the firmware on the board what it was built for, when nothing else says which board it is. */
+@Composable
+fun AskFirmwareRow(a: Assessment, asking: IdentifyState, onAsk: () -> Unit) {
+    if (a.devices.isEmpty() || a.setup.said != null || a.source != BoardSource.FAMILY_ONLY) return
+    Column(Modifier.padding(top = 8.dp)) {
+        SideButton(asking.busy ?: "Ask the board's firmware which it is", Modifier.fillMaxWidth().tag("askFirmware"), Icon.Question, asking.busy == null, onClick = onAsk)
+        asking.trouble?.let { Small(it, Ink.Amber, Modifier.padding(top = 5.dp)) }
+        asking.firmware?.let { Small(it.text, modifier = Modifier.padding(top = 5.dp)) }
     }
 }
 
