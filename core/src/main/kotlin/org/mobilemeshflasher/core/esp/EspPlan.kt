@@ -23,6 +23,18 @@ object EspPlan {
         return blockSize * blockCount
     }
 
+    /** Why [main] cannot follow a full erase, or null if it can. */
+    fun eraseProblem(main: EspImage): String? =
+        if (main.looksMerged) null
+        else "This file is an app-only update. Erasing the board first would also remove the bootloader and partition table it relies on, and the board would not start. Turn the erase off, or choose the full image: its name ends in -merged.bin (MeshCore) or .factory.bin (Meshtastic)."
+
+    /** What is likely wrong with writing [main] at an address chosen by hand, or null. */
+    fun addressWarning(main: EspImage, offsetOverride: Long?): String? = when {
+        offsetOverride == null || offsetOverride == main.autoOffset -> null
+        main.looksMerged -> "This is a full image, which belongs at 0x0. Written at 0x%X the board will not start it.".format(offsetOverride)
+        else -> "This looks like an app-only update, which belongs at 0x10000. Written at 0x%X it replaces the board's bootloader, and the board will not start.".format(offsetOverride)
+    }
+
     /** [offsetOverride] null means "decide from the file". [extras] are (file name, bytes) pairs. */
     fun build(main: EspImage, offsetOverride: Long?, extras: List<Pair<String, ByteArray>> = emptyList()): List<EspWrite> {
         val mainOffset = offsetOverride ?: main.autoOffset

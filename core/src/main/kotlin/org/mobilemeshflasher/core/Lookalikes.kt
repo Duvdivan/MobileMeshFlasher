@@ -20,6 +20,12 @@ object Lookalikes {
 
     class Question(val title: String, val text: String, val choices: List<Choice>)
 
+    /** A question that has been answered. */
+    class Answer(val question: Question, val choice: Choice) {
+        /** The answer without its explanation: "RAK4631". */
+        val short: String get() = choice.label.substringBefore(',')
+    }
+
     private val rakNames = setOf("wiscore rak4631 board", "wisblock rak4631")
 
     private val rak3401: Board? by lazy {
@@ -44,8 +50,9 @@ object Lookalikes {
      * A warning when [fileName] names the other board of the pair than the one the user said they have,
      * or null. A file name proves nothing by itself, so this is a prompt to look, not a refusal.
      */
-    fun fileNameConflict(fileName: String, answer: Choice, question: Question): String? {
-        val other = question.choices.firstOrNull { it !== answer && it.fileWord in fileName && answer.fileWord !in fileName } ?: return null
-        return "The file name mentions ${other.fileWord}, but you said this board is a ${answer.label.substringBefore(',')}. Firmware for the other board will not run its radio properly."
+    fun fileNameConflict(fileName: String, answer: Answer): String? {
+        val said = answer.choice
+        val other = answer.question.choices.firstOrNull { it !== said && it.fileWord in fileName && said.fileWord !in fileName } ?: return null
+        return "The file name mentions ${other.fileWord}, but you said this board is a ${answer.short}. Firmware for the other board will not run its radio properly."
     }
 }

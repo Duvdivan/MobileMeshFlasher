@@ -63,7 +63,9 @@
     ]
    ],
    "watchdog_sequence": null,
-   "defl_begin": "00100000010000000004000000000100"
+   "defl_begin": "00100000010000000004000000000100",
+   "before_reset": [],
+   "stay_in_bootloader_reg": null
   },
   "ESP32-S2": {
    "IMAGE_CHIP_ID": 2,
@@ -128,7 +130,9 @@
     ]
    ],
    "watchdog_sequence": null,
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [],
+   "stay_in_bootloader_reg": 1061191976
   },
   "ESP32-S3": {
    "IMAGE_CHIP_ID": 9,
@@ -228,7 +232,15 @@
      0
     ]
    ],
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [
+    [
+     1610645804,
+     0,
+     1
+    ]
+   ],
+   "stay_in_bootloader_reg": 1610645804
   },
   "ESP32-C3": {
    "IMAGE_CHIP_ID": 5,
@@ -328,7 +340,9 @@
      0
     ]
    ],
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [],
+   "stay_in_bootloader_reg": null
   },
   "ESP32-C2": {
    "IMAGE_CHIP_ID": 12,
@@ -428,7 +442,9 @@
      0
     ]
    ],
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [],
+   "stay_in_bootloader_reg": null
   },
   "ESP32-C6": {
    "IMAGE_CHIP_ID": 13,
@@ -528,7 +544,9 @@
      0
     ]
    ],
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [],
+   "stay_in_bootloader_reg": null
   },
   "ESP32-H2": {
    "IMAGE_CHIP_ID": 16,
@@ -628,7 +646,9 @@
      0
     ]
    ],
-   "defl_begin": "0010000001000000000400000000010000000000"
+   "defl_begin": "0010000001000000000400000000010000000000",
+   "before_reset": [],
+   "stay_in_bootloader_reg": null
   }
  },
  "flash_sizes": {

@@ -40,7 +40,9 @@ class LinkReader(private val link: SerialLink, private val clock: Clock) {
         while (pos >= len) {
             val remaining = deadline - clock.now()
             if (remaining <= 0) return -1
-            len = link.read(buffer, remaining.coerceIn(1, 200).toInt()).coerceAtLeast(0)
+            // Android drops data that arrives at the instant a read times out, so a long wait is made of a few
+            // long reads, not many short ones. A read returns as soon as anything arrives.
+            len = link.read(buffer, remaining.coerceIn(1, 2000).toInt()).coerceAtLeast(0)
             pos = 0
         }
         return buffer[pos++].toInt() and 0xFF

@@ -40,6 +40,7 @@ class EspRomLoaderTest {
             "defl_begin" to listOf(EspProtocol.deflBegin(1651278, 912345, 0x10000)),
             "defl_block" to listOf(EspProtocol.deflData(block, 7)),
             "md5" to listOf(EspProtocol.md5(0x10000, 1651278)),
+            "read_flash" to listOf(EspProtocol.readFlash(0x8000, 64), EspProtocol.readFlash(0x8040, 36)),
             "change_baud" to listOf(EspProtocol.changeBaud(921600)),
         )
         val cases = root["cases"] as List<Map<String, Any?>>
@@ -85,6 +86,12 @@ class EspRomLoaderTest {
             assertEquals(watchdogs.isEmpty(), chip.watchdogs == null, "${chip.label} has watchdog handling exactly when esptool does")
             assertEquals(watchdogs + sequence(g["flash_id_sequence"]), rom.regOps, "${chip.label} register conversation")
             assertEquals(n("flash_id"), l.readFlashId(), "${chip.label} flash id")
+
+            // Before the reset line is pulled: the bit that would keep an S3 in its bootloader is cleared, and nothing else.
+            rom.maskedWrites.clear(); rom.regOps.clear()
+            l.reset()
+            assertEquals((g["before_reset"] as List<List<Any?>>).map { w -> w.map { (it as Double).toLong() } }, rom.maskedWrites, "${chip.label} before a reset")
+            assertTrue(rom.regOps.isEmpty(), "${chip.label}: nothing else is touched before a reset")
         }
     }
 
@@ -193,10 +200,50 @@ class EspRomLoaderTest {
         assertFailsWith<FlashException> { l.write(image, 0) {} }
     }
 
+    @Test fun `a block that arrives damaged is sent again`() {
+        val rom = FakeEspRom(1 shl 20).apply { damagedBlocks = 2 }
+        ready(rom, nativeUsb = true).write(image, 0) {}
+        assertTrue(image.contentEquals(rom.flash.copyOf(image.size)))
+    }
+
+    @Test fun `a block that keeps arriving damaged ends the flash`() {
+        val rom = FakeEspRom(1 shl 20).apply { damagedBlocks = 3 }
+        val e = assertFailsWith<FlashException> { ready(rom, nativeUsb = true).write(image, 0) {} }
+        assertTrue("write block 1 of" in e.message!!)
+    }
+
+    @Test fun `looking at a board restarts it, even if it could not be made out`() {
+        val rom = FakeEspRom(1 shl 16, EspChip.ESP32_S3).apply { secureDownload = true }
+        val l = loader(rom, nativeUsb = true).apply { connect() }
+        val before = rom.link.events.size
+        assertFailsWith<FlashException> { l.identify() }
+        assertTrue(rom.link.events.size > before, "the reset line was pulled")
+    }
+
     @Test fun `a board that never answers gives up with instructions`() {
         val rom = FakeEspRom(1 shl 16).apply { answersToSync = false }
         val e = assertFailsWith<FlashException> { loader(rom, nativeUsb = true).connect() }
-        assertTrue("PRG" in e.message!!)
+        assertTrue("hold BOOT" in e.message!!)
+        assertFalse(loader(rom, nativeUsb = true).isWaiting())
+    }
+
+    @Test fun `a bootloader that is already waiting is found without a reset`() {
+        val rom = FakeEspRom(1 shl 16)
+        assertTrue(loader(rom, nativeUsb = false).isWaiting())
+        assertTrue(rom.link.events.isEmpty(), "no line was touched: ${rom.link.events}")
+    }
+
+    @Test fun `flash is read back whole, and a region can be blanked without touching its neighbours`() {
+        val rom = FakeEspRom(1 shl 18)
+        Random(7).nextBytes(rom.flash)
+        val before = rom.flash.copyOf()
+        val l = ready(rom, nativeUsb = true)
+        assertContentEquals(before.copyOfRange(0x8000, 0x8C00), l.readFlash(0x8000, 0xC00))
+        assertContentEquals(before.copyOfRange(0x123, 0x123 + 100), l.readFlash(0x123, 100))
+        l.blank(0xE000, 0x2000)
+        assertTrue((0xE000 until 0x10000).all { rom.flash[it] == 0xFF.toByte() })
+        assertContentEquals(before.copyOfRange(0, 0xE000), rom.flash.copyOfRange(0, 0xE000))
+        assertContentEquals(before.copyOfRange(0x10000, before.size), rom.flash.copyOfRange(0x10000, before.size))
     }
 
     @Test fun `a board that goes quiet is reported, not waited on forever`() {

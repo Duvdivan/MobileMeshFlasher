@@ -28,11 +28,17 @@ enum class EspChip(
     val watchdogs: EspWatchdogs?,
     /** Value of the ROM's identification word, for chips too old to report a chip id. */
     val magic: Long? = null,
+    /**
+     * The register whose lowest bit keeps the chip in its bootloader through a reset (RTC_CNTL_OPTION1).
+     * Firmware that runs its own USB port sets it when asked for the bootloader, so it has to be cleared
+     * before the board can start its firmware again. Null where the chip has no such port.
+     */
+    val stayInBootloader: Long? = null,
 ) {
     ESP32("ESP32", 0, 0x1000, 0x3FF42000, 0x1C, 0x24, 0x2C, 0x80, 4, null, magic = 0x00F01D83),
     ESP32_S2("ESP32-S2", 2, 0x1000, 0x3F402000, 0x18, 0x20, 0x28, 0x58, 5, null, magic = 0x000007C6),
     ESP32_S3("ESP32-S3", 9, 0x0, 0x60002000, 0x18, 0x20, 0x28, 0x58, 5,
-        EspWatchdogs(0x600080B0, 0x60008098, 0x600080B8, 0x600080B4, 0x8F1D312A, 0x80000000), magic = 0x9),
+        EspWatchdogs(0x600080B0, 0x60008098, 0x600080B8, 0x600080B4, 0x8F1D312A, 0x80000000), magic = 0x9, stayInBootloader = 0x6000812C),
     ESP32_C3("ESP32-C3", 5, 0x0, 0x60002000, 0x18, 0x20, 0x28, 0x58, 5,
         EspWatchdogs(0x600080A8, 0x60008090, 0x600080B0, 0x600080AC, 0x8F1D312A, 0x80000000)),
     ESP32_C2("ESP32-C2", 12, 0x0, 0x60002000, 0x18, 0x20, 0x28, 0x58, 5,

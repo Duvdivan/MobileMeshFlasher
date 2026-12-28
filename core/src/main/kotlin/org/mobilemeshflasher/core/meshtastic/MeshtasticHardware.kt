@@ -34,7 +34,7 @@ object MeshtasticHardware {
         return Finding(false, targets.filter { it.hwModel == model })
     }
 
-    /** The finding in words, for the person holding the board. */
+    /** The finding as one sentence, for the person holding the board. */
     fun describe(info: MeshtasticInfo): String {
         val found = find(info)
         val version = info.firmwareVersion?.let { " $it" }.orEmpty()
@@ -46,6 +46,6 @@ object MeshtasticHardware {
             names.size == 1 -> "and reports the hardware model of the ${names.single()}"
             else -> "and reports a hardware model shared by: ${names.joinToString(", ")}"
         }
-        return "The board is running Meshtastic$version, $what. That is what was installed on it, which is right unless someone flashed the wrong firmware before."
+        return "The board is running Meshtastic$version, $what."
     }
 }

@@ -37,7 +37,10 @@ class Board(
     val source: String = "",
     /** Other names the same board goes by, usually the other project's name for it. */
     val aliases: List<String> = emptyList(),
-    /** nRF52: the product names this board's running firmware announces on USB. */
+    /**
+     * The product names this board's running firmware announces on USB. Nearly every nRF52 board has one; of
+     * the ESP32 boards only the few whose firmware runs the USB port itself (see [EspPort.FIRMWARE]).
+     */
     val usbNames: List<String> = emptyList(),
     /** ESP32: the chip the board carries, or null if the published data does not say. */
     val chip: EspChip? = null,
@@ -61,6 +64,9 @@ class Board(
      */
     val gps: Boolean? = null,
 ) {
+    /** [aliases] without those that differ from the label only in capitals: "Heltec V3" for "Heltec v3". */
+    val otherNames: List<String> get() = aliases.filter { !it.equals(label, ignoreCase = true) }
+
     override fun toString(): String = label
 }
 
@@ -139,6 +145,17 @@ object Boards {
         return (byBootloaderName[name].orEmpty() + byFirmwareName[name].orEmpty()).distinct()
     }
 
+    /**
+     * Every nRF52 board that could be the one announcing [productName], generously: the boards known to say
+     * it, and the boards whose firmware shares a name with any of those. A bootloader's name is published
+     * for fewer boards than carry it, so the first list alone would leave real owners of it out.
+     */
+    fun sharingNameWith(productName: String?): List<Board> {
+        val known = announcing(productName)
+        val names = known.flatMap { it.usbNames }.map { norm(it) }.toSet()
+        return (known + names.flatMap { byFirmwareName[it].orEmpty() }).distinct()
+    }
+
     /** One stand-in for several boards the app treats alike, or null if they differ in layout. */
     private fun group(id: String, members: List<Board>, bootloaders: List<BootloaderIdentity>, hint: String): Board? {
         val layout = members.map { it.appStart to it.maxAppSize }.distinct().singleOrNull() ?: return null
@@ -168,6 +185,25 @@ object Boards {
         }
         val members = (asBootloader + asFirmware).distinct()
         return group("detected", members, members.flatMap { it.bootloaders }, name)
+    }
+
+    private val byEspName: Map<String, List<Board>> = generatedBoards.filter { it.family == ChipFamily.ESP32 }
+        .flatMap { b -> b.usbNames.map { norm(it) to b } }.filter { it.first.isNotEmpty() }.groupBy({ it.first }, { it.second })
+
+    /**
+     * The ESP32 boards whose firmware announces itself as [productName]. Empty for almost all of them: the
+     * chip's own port and the bridge chips say the same thing on every board.
+     */
+    fun detectEsp32(productName: String?): List<Board> = byEspName[norm(productName)].orEmpty()
+
+    /**
+     * The boards listed under [name], or under a name that differs only in case, spaces and punctuation:
+     * MeshCore firmware calls a board "Heltec V3" that the list has as "Heltec v3". Empty if none is.
+     */
+    fun named(name: String?): List<Board> {
+        val key = name.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+        if (key.isEmpty()) return emptyList()
+        return generatedBoards.filter { b -> (listOf(b.label) + b.aliases).any { it.lowercase().filter { c -> c.isLetterOrDigit() } == key } }
     }
 
     /** The boards a bootloader file's Board-ID belongs to, as one stand-in, or null if no board here carries it. */

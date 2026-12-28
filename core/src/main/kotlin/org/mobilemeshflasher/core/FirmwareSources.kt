@@ -26,6 +26,11 @@ object FirmwareSources {
             "https://github.com/meshtastic/firmware/releases",
         ),
         FirmwareSource(
+            "MeshCore observers",
+            "Community repeaters and room servers that also report what they hear to MQTT brokers, over Wi-Fi. Pick your board and role, then download its file.",
+            "https://observer.gessaman.com",
+        ),
+        FirmwareSource(
             "EasySkyMesh",
             "Community low-power builds of MeshCore.",
             "https://easyskymesh.com",

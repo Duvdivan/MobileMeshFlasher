@@ -76,10 +76,13 @@ class MeshCli(private val link: SerialLink, private val clock: Clock = Clock.Sys
         object NoAnswer : Setting()
     }
 
-    /** True when something that speaks this command line is on the other end. */
-    fun isPresent(): Boolean {
+    /**
+     * True when something that speaks this command line is on the other end. It is asked [attempts] times,
+     * 1.5 s apart, because a board that restarted when the port opened is deaf for its first few seconds.
+     */
+    fun isPresent(attempts: Int = 2): Boolean {
         link.discardInput()
-        repeat(2) { if (send("ver", timeoutMs = 1500) is Reply.Text) return true }
+        repeat(attempts) { if (send("ver", timeoutMs = 1500) is Reply.Text) return true }
         return false
     }
 

@@ -20,8 +20,11 @@ class FirmwareBundle private constructor(private val zip: ZipArchive, val name: 
     /** The boards this zip has firmware for, by the name the files carry, in alphabetical order. */
     val targets: List<String> = mainFiles.keys.sortedBy { it.lowercase() }
 
-    /** A friendlier name for [target] where Meshtastic's device list gives one. */
-    fun labelFor(target: String): String = meshtasticTargetNames[target]?.let { "$it  ·  $target" } ?: target
+    /** Meshtastic's own name for [target], or null if its device list has none. */
+    fun nameFor(target: String): String? = meshtasticTargetNames[target]
+
+    /** The board in this app's list that [target] is built for, or null if none is. */
+    fun boardFor(target: String): Board? = generatedMeshtasticTargets.firstOrNull { it.target == target }?.boardId?.let { Boards.byId(it) }
 
     class Selection(val main: Firmware, val extras: List<Firmware>, val notes: List<String>)
 

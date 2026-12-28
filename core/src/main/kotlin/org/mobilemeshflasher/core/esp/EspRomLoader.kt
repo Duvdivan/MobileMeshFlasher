@@ -9,6 +9,7 @@ import org.mobilemeshflasher.core.u32
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.zip.Deflater
+import java.util.zip.Inflater
 
 /**
  * Writes firmware to an ESP32-family chip through its built-in ROM bootloader. Which chip it is, and how
@@ -16,7 +17,8 @@ import java.util.zip.Deflater
  *
  * [nativeUsb] is true for boards wired straight to the chip's own USB-serial port (Heltec V4, most
  * ESP32-S3 and C3 boards) and false for boards with a USB-to-serial bridge chip (Heltec V3, classic
- * ESP32 boards); the two are reset into the bootloader differently.
+ * ESP32 boards); the two are reset into the bootloader differently. A board whose firmware runs the USB
+ * port has to be asked to restart first (see [org.mobilemeshflasher.core.UsbTouch]).
  */
 class EspRomLoader(
     private val link: SerialLink,
@@ -32,6 +34,9 @@ class EspRomLoader(
 
     private class Reply(val value: Long, val data: ByteArray)
     private class Timeout : Exception()
+
+    /** The board answered a command with an error. */
+    private class Refused(val code: Int, message: String) : FlashException(message)
 
     // ---- framing ---------------------------------------------------------------------------------
 
@@ -73,7 +78,7 @@ class EspRomLoader(
                     // The ROM ends every reply with four status bytes: failed flag, error code, 0, 0.
                     if (data.size >= 4 && data[data.size - 4].toInt() != 0) {
                         val code = data[data.size - 3].toInt() and 0xFF
-                        throw FlashException("The board refused to ${what.ifEmpty { "run command 0x%02X".format(c.op) }} (error 0x%02X).".format(code))
+                        throw Refused(code, "The board refused to ${what.ifEmpty { "run command 0x%02X".format(c.op) }} (error 0x%02X).".format(code))
                     }
                     return Reply(f.u32(4), data)
                 }
@@ -106,8 +111,8 @@ class EspRomLoader(
         link.setDtr(false); link.setRts(false)
     }
 
-    private fun trySync(): Boolean {
-        repeat(5) {
+    private fun trySync(tries: Int = 5): Boolean {
+        repeat(tries) {
             try {
                 link.write(EspProtocol.frame(EspProtocol.sync()))
                 val f = readFrame(150)
@@ -120,6 +125,12 @@ class EspRomLoader(
             }
         }
         return false
+    }
+
+    /** True if a bootloader answers as things are, with no reset. Harmless to firmware, which ignores the request. */
+    fun isWaiting(): Boolean {
+        reader.clear()
+        return trySync(tries = 2).also { if (it) log("Bootloader is answering.") }
     }
 
     fun connect(attempts: Int = 6) {
@@ -138,15 +149,15 @@ class EspRomLoader(
                 return
             }
         }
-        throw FlashException("Could not reach the bootloader. Hold PRG (BOOT), tap RST, release PRG, then try again.")
+        throw FlashException("Could not reach the board's bootloader. Put it there by hand: hold BOOT (or PRG), tap RESET, let go of BOOT, then try again.")
     }
 
     // ---- setup -----------------------------------------------------------------------------------
 
     fun readReg(address: Long): Long = command(EspProtocol.readReg(address), what = "read a register").value
 
-    private fun writeReg(address: Long, value: Long) {
-        command(EspProtocol.writeReg(address, value), what = "set a register")
+    private fun writeReg(address: Long, value: Long, mask: Long = 0xFFFFFFFFL) {
+        command(EspProtocol.writeReg(address, value, mask), what = "set a register")
     }
 
     /**
@@ -209,16 +220,16 @@ class EspRomLoader(
     class Identity(val chip: EspChip, val flashId: Long, val flashBytes: Long?)
 
     /**
-     * Reads the chip and the size of its flash, then restarts the board into its firmware. Nothing is
-     * written to flash: this is for finding out what a board is, not for changing it.
+     * Reads the chip and the size of its flash from a board that is connected, then restarts it into its
+     * firmware. Nothing is written to flash: this is for finding out what a board is, not for changing it.
      */
-    fun identify(): Identity {
-        connect()
+    fun identify(): Identity = try {
         val found = detectChip()
         command(EspProtocol.spiAttach(), what = "attach the flash chip")
         val id = readFlashId()
-        reset()
-        return Identity(found, id, EspChip.flashSizeFromId(id))
+        Identity(found, id, EspChip.flashSizeFromId(id))
+    } finally {
+        reset()                                   // whatever came of it, nothing was written, so its firmware can run on
     }
 
     /**
@@ -251,12 +262,30 @@ class EspRomLoader(
         val eraseTimeout = maxOf(10_000L, 30_000L * uncompressedSize / (1024 * 1024) + 5000)
         command(EspProtocol.deflBegin(uncompressedSize, compressed.size, offset, chip.deflBeginWords), eraseTimeout, "erase the flash")
         val blocks = (compressed.size + EspProtocol.BLOCK - 1) / EspProtocol.BLOCK
+        val inflater = Inflater()
+        val scratch = ByteArray(65536)
         for (i in 0 until blocks) {
             val from = i * EspProtocol.BLOCK
             val block = compressed.copyOfRange(from, minOf(from + EspProtocol.BLOCK, compressed.size))
-            // One compressed block of blank data can expand to a megabyte of writes, hence the long wait.
-            command(EspProtocol.deflData(block, i), 60_000, "write block ${i + 1} of $blocks")
+            // The board answers once it has written what the block unpacks to: a few kilobytes, or for blank
+            // data a megabyte. Allowing for exactly that tells a slow block from one that got lost.
+            var unpacked = 0L
+            inflater.setInput(block)
+            while (!inflater.needsInput() && !inflater.finished()) unpacked += inflater.inflate(scratch)
+            sendBlock(block, i, blocks, maxOf(8_000L, 60_000L * unpacked / (1024 * 1024)))
             progress((i + 1) * 100 / blocks)
+        }
+        inflater.end()
+    }
+
+    /** Sends one block, and sends it again if the board says it arrived damaged, as esptool does. */
+    private fun sendBlock(block: ByteArray, number: Int, blocks: Int, timeoutMs: Long) {
+        for (attempt in 1..BLOCK_ATTEMPTS) try {
+            command(EspProtocol.deflData(block, number), timeoutMs, "write block ${number + 1} of $blocks")
+            return
+        } catch (e: Refused) {
+            if (e.code !in DAMAGED || attempt == BLOCK_ATTEMPTS) throw e
+            log("Block ${number + 1} of $blocks arrived damaged. Sending it again.")
         }
     }
 
@@ -291,8 +320,28 @@ class EspRomLoader(
         log("Verified: the board's flash matches the file.")
     }
 
+    /** Reads [size] bytes of flash from [offset]. The ROM gives 64 bytes at a time, so this is for small regions. */
+    fun readFlash(offset: Long, size: Int): ByteArray {
+        val out = ByteArrayOutputStream(size)
+        while (out.size() < size) {
+            val n = minOf(EspProtocol.READ_BLOCK, size - out.size())
+            val data = command(EspProtocol.readFlash(offset + out.size(), n), what = "read its flash").data
+            if (data.size < n + 4) throw FlashException("The board sent back less of its flash than was asked for.")
+            out.write(data, 0, n)                     // the reply is always 64 bytes and four of status
+        }
+        return out.toByteArray()
+    }
+
+    /** Blanks [size] bytes of flash from [offset]; both must be whole 4096-byte sectors. */
+    fun blank(offset: Long, size: Int) = writeCompressed(deflateBlank(size), size, offset) {}
+
     /** Restarts the board into the firmware just written. */
     fun reset() {
+        // A board asked for its bootloader by its own firmware stays there through a reset until this is
+        // cleared. esptool clears it before every reset of these chips, whatever the port.
+        if (::chip.isInitialized) chip.stayInBootloader?.let { register ->
+            try { writeReg(register, 0, mask = 1) } catch (_: Exception) {}
+        }
         try {
             link.setDtr(false); link.setRts(true)
             clock.sleep(if (nativeUsb) 200 else 100)
@@ -305,6 +354,10 @@ class EspRomLoader(
     companion object {
         /** Flag in the ROM's security report: only signed firmware may be written. */
         private const val SECURE_DOWNLOAD = 1L shl 2
+
+        /** The ROM's errors for a message that did not arrive as it was sent: a bad length, a bad checksum. */
+        private val DAMAGED = setOf(0x05, 0x07)
+        private const val BLOCK_ATTEMPTS = 3
 
         fun deflate(data: ByteArray): ByteArray {
             val d = Deflater(9)

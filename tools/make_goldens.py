@@ -125,6 +125,12 @@ def grab(name, fn):
 frame = lambda op, data, chk: (b"\xc0" + (struct.pack("<BBHI", 0, op, len(data), chk) + data)
                                .replace(b"\xdb", b"\xdb\xdd").replace(b"\xc0", b"\xdb\xdc") + b"\xc0")
 block = bytes([0xC0, 0xDB, 1, 2, 3, 0xFF] * 100)
+def read_back(chip, offset, length):
+    """esptool's own read through the ROM loader, given answers of the size the ROM sends."""
+    answer = chip.command
+    chip.command = lambda op=None, data=b"", chk=0, wait_response=True, timeout=3: (answer(op, data, chk), (0, bytes(64) + b"\0\0\0\0"))[1]
+    chip.read_flash_slow(offset, length, None)
+    chip.command = answer
 cases = [
     grab("sync", lambda: esp.command(esp.ESP_CMDS["SYNC"], b"\x07\x07\x12\x20" + 32 * b"\x55")),
     grab("read_reg", lambda: esp.read_reg(0x40001000)),
@@ -134,6 +140,7 @@ cases = [
     grab("defl_begin", lambda: esp.flash_defl_begin(1651278, 912345, 0x10000)),
     grab("defl_block", lambda: esp.flash_defl_block(block, 7, timeout=3)),
     grab("md5", lambda: esp.flash_md5sum(0x10000, 1651278)),
+    grab("read_flash", lambda: read_back(esp, 0x8000, 100)),
     grab("change_baud", lambda: (setattr(el.time, "sleep", lambda s: None), esp.change_baud(921600))),
 ]
 for c in cases:
@@ -170,6 +177,17 @@ for cls in ROM_LIST:
         chip.uses_usb_jtag_serial = lambda: True
         regs.clear(); ops.clear(); chip.disable_watchdogs(); c["watchdog_sequence"] = [list(o) for o in ops]
     ops.clear(); chip.flash_defl_begin(4096, 1024, 0x10000); c["defl_begin"] = ops[-1][2]
+    # what esptool does to the chip itself before it pulls the reset line
+    masked = []
+    def before_reset(op=None, data=b"", chk=0, wait_response=True, timeout=3):
+        if op == 0x09: masked.append(list(struct.unpack("<III", data[:12])))
+        return (0, b"\0\0\0\0")
+    chip.command = before_reset
+    chip.uses_usb_otg = lambda: False
+    pulled, el.ESPLoader.hard_reset = el.ESPLoader.hard_reset, lambda self, uses_usb=False: None
+    chip.hard_reset(); el.ESPLoader.hard_reset = pulled
+    c["before_reset"] = masked                                   # [register, value, mask]
+    c["stay_in_bootloader_reg"] = getattr(cls, "RTC_CNTL_OPTION1_REG", None) if hasattr(cls, "RTC_CNTL_FORCE_DOWNLOAD_BOOT_MASK") else None
     chips[cls.CHIP_NAME] = c
 from esptool.cmds import DETECTED_FLASH_SIZES
 sizes = {str(k): v for k, v in DETECTED_FLASH_SIZES.items()}

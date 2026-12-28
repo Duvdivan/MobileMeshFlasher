@@ -14,6 +14,7 @@ object EspProtocol {
     const val READ_REG = 0x0A
     const val SPI_SET_PARAMS = 0x0B
     const val SPI_ATTACH = 0x0D
+    const val READ_FLASH_SLOW = 0x0E
     const val CHANGE_BAUDRATE = 0x0F
     const val FLASH_DEFL_BEGIN = 0x10
     const val FLASH_DEFL_DATA = 0x11
@@ -22,6 +23,9 @@ object EspProtocol {
 
     /** The ROM loader takes compressed data in blocks of this size. */
     const val BLOCK = 0x400
+
+    /** The most flash the ROM loader will read back in one command. */
+    const val READ_BLOCK = 64
 
     /** A word in every chip's ROM that tells the oldest chips apart. */
     const val CHIP_MAGIC_REG = 0x40001000L
@@ -38,12 +42,15 @@ object EspProtocol {
 
     fun readReg(address: Long) = Command(READ_REG, le32(address))
 
-    fun writeReg(address: Long, value: Long) = Command(WRITE_REG, le32(address, value, 0xFFFFFFFFL, 0))
+    /** Sets the bits of a register that [mask] selects. */
+    fun writeReg(address: Long, value: Long, mask: Long = 0xFFFFFFFFL) = Command(WRITE_REG, le32(address, value, mask, 0))
 
     fun spiAttach() = Command(SPI_ATTACH, ByteArray(8))
 
     fun setFlashParams(flashSize: Long) =
         Command(SPI_SET_PARAMS, le32(0, flashSize, 64 * 1024, 4 * 1024, 256, 0xFFFF))
+
+    fun readFlash(offset: Long, size: Int) = Command(READ_FLASH_SLOW, le32(offset, size.toLong()))
 
     fun changeBaud(baud: Int) = Command(CHANGE_BAUDRATE, le32(baud.toLong(), 0))
 

@@ -1,9 +1,14 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A radio's chip with a bolt through it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- a chip outline with a bolt through it -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="4"
-        android:pathData="M36,36h36v36h-36z" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
-        android:pathData="M44,28v8M54,28v8M64,28v8M44,72v8M54,72v8M64,72v8M28,44h8M28,54h8M28,64h8M72,44h8M72,54h8M72,64h8" />
-    <path android:fillColor="#FFFFFF" android:pathData="M57,40l-11,16h8l-3,12l11,-16h-8z" />
+    <path android:strokeColor="#F9FAFB" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M45,28v7M54,28v7M63,28v7M45,73v7M54,73v7M63,73v7M28,45h7M28,54h7M28,63h7M73,45h7M73,54h7M73,63h7" />
+    <path android:fillColor="#0B1322" android:strokeColor="#F9FAFB" android:strokeWidth="3.6"
+        android:pathData="M42,36h24a6,6 0 0,1 6,6v24a6,6 0 0,1 -6,6h-24a6,6 0 0,1 -6,-6v-24a6,6 0 0,1 6,-6z" />
+    <path android:pathData="M56.4,40.2 L45.2,55 c-0.5,0.7 0,1.6 0.8,1.6 h6.6 l-1.2,9.6 c-0.15,1.1 1.2,1.6 1.8,0.8 L64.4,52.2 c0.5,-0.7 0,-1.6 -0.8,-1.6 h-6.4 l1,-9.6 c0.1,-1.1 -1.2,-1.6 -1.8,-0.8 z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="39" android:endX="54" android:endY="68" android:startColor="#93C5FD" android:endColor="#3B82F6" />
+        </aapt:attr>
+    </path>
 </vector>

@@ -25,8 +25,7 @@ object PathHash {
 
     /** The line shown under the setting in the form. */
     const val NOTE =
-        "0 = 1 byte, 1 = 2 bytes, 2 = 3 bytes. How this node identifies itself in paths; it forwards every size either way. " +
-        "2 or 3 bytes is strongly recommended."
+        "How this node identifies itself in packet paths. It forwards every size either way. 2 or 3 bytes is strongly recommended."
 
     /** The settings offered in place of one byte: value to write, and what to call it. */
     val better: List<Pair<String, String>> = listOf("1" to "Use 2 bytes", "2" to "Use 3 bytes")

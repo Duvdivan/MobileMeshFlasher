@@ -1,6 +1,5 @@
 package org.mobilemeshflasher.core
 
-import org.mobilemeshflasher.core.nrf.NrfSerialDfu
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -147,13 +146,13 @@ class BoardDetectTest {
 
     @Test fun `a file named for the other board of the pair is pointed out`() {
         val q = Lookalikes.questionFor("WisCore RAK4631 Board")!!
-        val (is4631, is3401) = q.choices
-        assertNotNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is3401, q))
-        assertNotNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is4631, q))
-        assertNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is3401, q))
-        assertNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is4631, q))
-        assertNull(Lookalikes.fileNameConflict("firmware.zip", is3401, q))            // a name that says nothing
-        assertNull(Lookalikes.fileNameConflict("rak3401_for_4631_carrier.zip", is3401, q))   // names both: no claim either way
+        val (is4631, is3401) = q.choices.map { Lookalikes.Answer(q, it) }
+        assertNotNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is3401))
+        assertNotNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is4631))
+        assertNull(Lookalikes.fileNameConflict("RAK_3401_repeater-v1.19.0.zip", is3401))
+        assertNull(Lookalikes.fileNameConflict("RAK_4631_repeater-v1.19.0.zip", is4631))
+        assertNull(Lookalikes.fileNameConflict("firmware.zip", is3401))            // a name that says nothing
+        assertNull(Lookalikes.fileNameConflict("rak3401_for_4631_carrier.zip", is3401))   // names both: no claim either way
     }
 
     @Test fun `after a bootloader update the board's name says whether the new one is running`() {
@@ -178,7 +177,7 @@ class BoardDetectTest {
         val link = object : FakeLink() {
             override fun setDtr(on: Boolean) { if (!on) throw java.io.IOException("controlTransfer failed") else super.setDtr(on) }
         }
-        NrfSerialDfu.touchIntoBootloader(link, FakeClock())
+        UsbTouch.send(link, FakeClock())
         assertTrue(link.events.any { "1200" in it }, link.events.toString())
     }
 }

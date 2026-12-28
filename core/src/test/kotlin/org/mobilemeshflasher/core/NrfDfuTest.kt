@@ -136,7 +136,7 @@ class NrfDfuTest {
 
     @Test fun `bootloader touch is 1200 baud then DTR dropped`() {
         val link = FakeLink()
-        NrfSerialDfu.touchIntoBootloader(link, FakeClock())
+        UsbTouch.send(link, FakeClock())
         assertEquals(listOf("baud=1200", "dtr=true", "dtr=false"), link.events)
     }
 }

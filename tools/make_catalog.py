@@ -138,12 +138,43 @@ def usb_ids(board_json):
         if v not in out: out.append(v)
     return out
 
+def firmware_usb_name(sections, section, board_json):
+    """The name an ESP32 board announces on USB while its firmware runs the USB port itself, or None.
+
+    Arduino's "USB mode 0" gives the port to the firmware, which then announces ARDUINO_BOARD: the board
+    definition's own name. In the usual mode 1 the chip's built-in port answers, and says the same for every
+    board. Checked against the strings in MeshCore 1.19.0's release files for five boards.
+    """
+    text, _ = bf.build_flags(sections, section)
+    removed = set()
+    name = section
+    for _ in range(8):
+        s = sections.get(name, {})
+        removed |= set(re.findall(r"-D\s*(ARDUINO_USB_\w+=\d)", s.get("build_unflags", "")))
+        name = (s.get("extends") or "").split(",")[0].strip()
+        if not name: break
+    build = board_json.get("build", {})
+    extra = build.get("extra_flags", "")
+    stated = {}
+    for flag in re.findall(r"-D\s*(ARDUINO_USB_\w+=\d)", extra if isinstance(extra, str) else " ".join(extra)) :
+        if flag not in removed: stated.update([flag.split("=")])
+    for flag in re.findall(r"-D\s*(ARDUINO_USB_\w+=\d)", text): stated.update([flag.split("=")])
+    if build.get("mcu") not in ("esp32s2", "esp32s3"): return None                 # the others have no such port
+    if stated.get("ARDUINO_USB_MODE") != "0" or stated.get("ARDUINO_USB_CDC_ON_BOOT") != "1": return None
+    return (board_json.get("name") or "").replace('"', "") or None
+
 def megabytes(text):
     m = re.match(r"\s*(\d+)\s*MB", str(text or ""), re.I)
     return int(m.group(1)) if m else 0
 
 APP_START = {"6": 0x26000, "7": 0x27000}        # SoftDevice S140 major version -> where the application begins
 APP_END = 0xED000                               # the bootloader keeps everything from here up
+
+ROLE_WORDS = re.compile(r"_(companion_radio.*|(?:logging_)?repeater.*|repeatr.*|room_server.*|kiss_modem.*|terminal_chat.*|secure_chat.*|sensor.*)$", re.I)
+
+def build_names(device):
+    """The opening of the device's firmware file names, up to the role: "heltec_v4_r8" for heltec_v4_r8_repeater-v1.19.0-….bin."""
+    return sorted({ROLE_WORDS.sub("", e).lower() for e in device_envs(device) if ROLE_WORDS.search(e)})
 
 rows, notes = [], []
 for d in cfg["device"]:
@@ -154,6 +185,7 @@ for d in cfg["device"]:
     row = {"id": slug, "label": label, "maker": maker, "source": "MeshCore", "family": {"esp32": "ESP32", "nrf52": "NRF52840"}.get(d["type"], "RP2")}
     *row["features"], strange = bf.meshcore_features(mc_sections, ["env:" + e for e in device_envs(d)])
     if strange: notes.append(f"{d['name']}: screen driver(s) not classified: {', '.join(strange)}")
+    row["builds"] = build_names(d)
     if d["type"] == "nrf52":
         bj = board_json(d) or {}
         build = bj.get("build", {})
@@ -186,6 +218,11 @@ for d in cfg["device"]:
         from_table = re.search(r"(\d+)MB", (resolve(envs[env], "board_build.partitions") if env else "") or "")
         row["flashMb"] = megabytes(stated) or (int(from_table.group(1)) if from_table else 0)
         row["usbIds"] = usb_ids(bj)
+        row["usbNames"] = []
+        for e in device_envs(d):
+            path = os.path.join(meshcore, "boards", f"{resolve(envs[e], 'board')}.json")
+            said = firmware_usb_name(mc_sections, "env:" + e, json.load(open(path, encoding="utf-8"))) if os.path.exists(path) else None
+            if said and said not in row["usbNames"]: row["usbNames"].append(said)
     elif d["type"] != "esp32":
         # The flasher marks these "noflash": download only, because a Pico takes a .uf2 copied onto its drive.
         chip = re.search(r"rp2\d{3}", d["name"].lower())
@@ -232,6 +269,8 @@ for d in json.load(open(meshtastic_list, encoding="utf-8")):
         # Meshtastic's flasher treats a board with no partition scheme stated as 4 MB.
         row["flashMb"] = megabytes(d.get("partitionScheme")) or 4
         row["usbIds"] = usb_ids(mt_board_json(d["platformioTarget"]))
+        said = firmware_usb_name(mt_sections, "env:" + d["platformioTarget"], mt_board_json(d["platformioTarget"]))
+        row["usbNames"] = [said] if said else []
     elif arch == "nrf52840":
         sd = (d.get("softDevice") or "").split(".")[0]
         row.update(family="NRF52840", appStart=APP_START.get(sd, 0), bootloaders=[])
@@ -318,6 +357,7 @@ for r in rows:
         if r.get("chip"): args.append(f"chip = EspChip.{r['chip']}")
         if r.get("flashMb"): args.append(f"flashMb = {r['flashMb']}")
         if r.get("usbIds"): args.append("usbIds = listOf(" + ", ".join(f"0x{u:08X}" for u in r["usbIds"]) + ")")
+        if r.get("usbNames"): args.append("usbNames = listOf(" + ", ".join(kt(n) for n in r["usbNames"]) + ")")
     if r.get("pictures"): args.append("pictures = listOf(" + ", ".join(kt(x) for x in r["pictures"]) + ")")
     screens, radios, gps = r["features"]
     if screens: args.append("screens = listOf(" + ", ".join("Screen." + x for x in sorted(screens)) + ")")
@@ -339,6 +379,15 @@ for d in sorted(json.load(open(meshtastic_list, encoding="utf-8")), key=lambda d
     owner = board_of.get(d["platformioTarget"])
     line = f"    MeshtasticTarget({kt(d['platformioTarget'])}, {d['hwModel']}, {kt(d['hwModelSlug'])}, {kt(d['displayName'])}, {kt(owner) if owner else 'null'}),"
     if line not in lines: lines.append(line)
+lines += [")", "",
+          "/** The openings of MeshCore's firmware file names, and the board in this list each is for. */",
+          "internal val generatedMeshCoreBuilds: Map<String, String> = mapOf("]
+claims = collections.defaultdict(set)
+for r in rows:
+    for b in r.get("builds", []): claims[b].add(r["id"])
+for b in sorted(claims):
+    if len(claims[b]) == 1: lines.append(f"    {kt(b)} to {kt(next(iter(claims[b])))},")
+    else: notes.append(f"file names opening “{b}” are offered for several boards ({', '.join(sorted(claims[b]))}), so they name none")
 lines += [")", ""]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "src", "main", "kotlin", "org", "mobilemeshflasher", "core", "BoardCatalog.kt")
 open(out, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
@@ -349,6 +398,8 @@ fam = collections.Counter(r["family"] for r in rows)
 print(f"listed by the two projects: {dict(listed)}")
 print(f"what the firmware drives: screen stated for {sum(1 for r in rows if r['features'][0])} entries, radio for {sum(1 for r in rows if r['features'][1])}, GPS for {sum(1 for r in rows if r['features'][2] is not None)} (of them 'none': {sum(1 for r in rows if r['features'][2] is False)})")
 print("Meshtastic devices whose source was not found:", unread)
+print("ESP32 boards whose firmware announces its own name on USB:", [(r["label"], r["usbNames"]) for r in esp if r.get("usbNames")])
+print("MeshCore file name openings:", len(claims))
 if os.environ.get("CATALOG_FEATURES"):
     for r in rows: print(f"  F {r['family'][:5]:5s} {r['label'][:40]:40s} {'/'.join(sorted(r['features'][0])) or '-':18s} {','.join(r['features'][1]) or '-':30s} gps={r['features'][2]}  [{', '.join(r['sources'])}]")
 print(f"{len(rows)} entries after merging: {dict(fam)}")

@@ -67,10 +67,33 @@ class NodeConfig(private val cli: MeshCli) {
     fun readAll(fields: List<ConfigField>, progress: (Int) -> Unit = {}): Map<String, Reading> {
         val out = linkedMapOf<String, Reading>()
         fields.forEachIndexed { i, f ->
-            out[f.key] = read(f)
+            // a login for a broker that wants none is not asked about
+            out[f.key] = if (ObserverFields.matters(f.key) { (out[it] as? Reading.Value)?.value } || f.key.endsWith(".preset")) read(f) else Reading.Unknown
             progress((i + 1) * 100 / fields.size)
         }
         return out
+    }
+
+    /** The further settings of observer firmware, with the brokers this build of it knows; none for any other firmware. */
+    fun observerFields(): List<ConfigField> {
+        if (cli.get(ObserverFields.PROBE) !is MeshCli.Setting.Value) return emptyList()
+        val brokers = mutableListOf<String>()
+        var from = 0
+        while (true) {
+            val page = text(if (from == 0) "get mqtt.presets" else "get mqtt.presets $from")
+            if (page == null || unsupported(page) || page.startsWith("??") || page.startsWith("Err")) return ObserverFields.with(ObserverFields.fallback)
+            val (names, next) = ObserverFields.parsePage(page)
+            brokers += names
+            if (next == null || next <= from) return ObserverFields.with(brokers.distinct())
+            from = next
+        }
+    }
+
+    /** How an observer's Wi-Fi and brokers are doing; null if it will not say. */
+    fun observerStatus(): ObserverStatus? {
+        // firmware before network cables were supported knows only the second of these
+        val link = text("get link.status")?.takeUnless { unsupported(it) || it.startsWith("??") } ?: text("get wifi.status")?.takeUnless(::unsupported) ?: return null
+        return ObserverStatus.parse(link, text("get mqtt.status"))
     }
 
     /**
@@ -85,6 +108,7 @@ class NodeConfig(private val cli: MeshCli) {
         fun changesBetween(wanted: Map<String, String>, current: Map<String, Reading>, fields: List<ConfigField>): List<Pair<ConfigField, String>> =
             fields.mapNotNull { f ->
             val raw = wanted[f.key] ?: return@mapNotNull null
+            if (!ObserverFields.matters(f.key) { wanted[it] ?: (current[it] as? Reading.Value)?.value }) return@mapNotNull null
             val value = f.normalise(raw)
             when (val now = current[f.key]) {
                 Reading.Unsupported -> null
@@ -109,7 +133,7 @@ class NodeConfig(private val cli: MeshCli) {
             val (f, v) = changes.first { (f, v) -> (v.isEmpty() && f.kind != FieldKind.TEXT) || (v.isNotEmpty() && f.problemWith(v) != null) }
             return listOf(WriteResult(f, v, false, why))
         }
-        return changes.mapIndexed { i, (f, v) ->
+        return changes.sortedBy { (f, v) -> ObserverFields.writeOrder(f, v) }.mapIndexed { i, (f, v) ->
             val answer = text(f.writeCommand(v))
             progress((i + 1) * 100 / changes.size)
             val ok = answer != null && accepted(answer)

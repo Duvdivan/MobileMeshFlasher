@@ -109,8 +109,8 @@ class FirmwareBundleTest {
         val bundle = assertNotNull(FirmwareBundle.open(ZipArchive(BytesAccess(zipOf(release))), "firmware-esp32s3-$version.zip"))
         assertEquals(version, bundle.version)
         assertEquals(listOf("heltec-v4", "heltec-v4-tft", "some-c3-board"), bundle.targets)
-        assertEquals("Heltec V4  ·  heltec-v4", bundle.labelFor("heltec-v4"))
-        assertEquals("some-c3-board", bundle.labelFor("some-c3-board"))            // not in Meshtastic's list: shown as it is
+        assertEquals("Heltec V4", bundle.nameFor("heltec-v4")); assertEquals("heltec-v4", bundle.boardFor("heltec-v4")?.id)
+        assertNull(bundle.nameFor("some-c3-board")); assertNull(bundle.boardFor("some-c3-board"))        // not in Meshtastic's list
 
         val pick = bundle.select("heltec-v4")
         assertEquals("firmware-heltec-v4-$version.factory.bin", pick.main.name)    // the full image, not the update-only .bin

@@ -27,9 +27,18 @@ class ConfigField(
     private val writePrefix: String = "set $key ",
     /** Tidies a value read from the node or typed by the user so equal settings compare equal. */
     val normalise: (String) -> String = { it.trim() },
+    /** What the node's own words for a choice mean, where they do not speak for themselves. */
+    private val meanings: Map<String, String> = emptyMap(),
     private val check: (String) -> String? = { null },
 ) {
-    fun writeCommand(value: String): String = (writePrefix + value).trimEnd()
+    /** True for a setting that is simply on or off. */
+    val isSwitch: Boolean get() = kind == FieldKind.CHOICE && choices == listOf("on", "off")
+
+    /** A value of this setting in words. */
+    fun inWords(value: String): String = meanings[value] ?: if (kind == FieldKind.CHOICE) value.replaceFirstChar { it.uppercase() } else value
+
+    /** The space after the name stays even when [value] is blank: without it the node does not know the command. */
+    fun writeCommand(value: String): String = writePrefix + value
 
     /** Why [value] cannot be sent, or null if it can. */
     fun problemWith(value: String): String? {
@@ -54,7 +63,7 @@ class RadioPreset(val title: String, val radio: String)
 
 object MeshCoreFields {
     private val onOff = listOf("on", "off")
-    private val bandwidths = listOf("7.8", "10.4", "15.6", "20.8", "31.25", "41.7", "62.5", "125", "250", "500")
+    val bandwidths = listOf("7.8", "10.4", "15.6", "20.8", "31.25", "41.7", "62.5", "125", "250", "500")
 
     /** "910.5250244,62.5,7,5" as some nodes report it becomes "910.525,62.5,7,5". */
     fun normaliseRadio(value: String): String {
@@ -87,6 +96,10 @@ object MeshCoreFields {
     private fun maxBytes(limit: Int, what: String): (String) -> String? =
         { if (it.toByteArray(Charsets.UTF_8).size > limit) "$what can be at most $limit bytes (emoji count for several)." else null }
 
+    /** For intervals that are either off or at least [least]. */
+    private fun zeroOr(least: Int, what: String): (String) -> String? =
+        { v -> v.toDoubleOrNull()?.let { if (it != 0.0 && it < least) "$what must be 0, or $least or more." else null } }
+
     private const val IDENTITY = "Identity and location"
     private const val RADIO = "Radio"
     private const val ACCESS = "Access"
@@ -116,7 +129,7 @@ object MeshCoreFields {
 
         ConfigField("repeat", "Repeat packets", ROUTING, FieldKind.CHOICE, onOff),
         ConfigField("path.hash.mode", "Path hash size", ROUTING, FieldKind.CHOICE, listOf("0", "1", "2"),
-            hint = PathHash.NOTE),
+            hint = PathHash.NOTE, meanings = mapOf("0" to "1 byte", "1" to "2 bytes", "2" to "3 bytes")),
         ConfigField("loop.detect", "Loop detection", ROUTING, FieldKind.CHOICE, listOf("off", "minimal", "moderate", "strict")),
         ConfigField("txdelay", "Flood retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),
         ConfigField("direct.txdelay", "Direct retransmit delay factor", ROUTING, FieldKind.NUMBER, min = 0.0, max = 2.0, normalise = ::number),
@@ -126,24 +139,28 @@ object MeshCoreFields {
         ConfigField("int.thresh", "Interference threshold", ROUTING, FieldKind.NUMBER, normalise = ::number),
         ConfigField("cad", "Channel activity detection", ROUTING, FieldKind.CHOICE, onOff),
         ConfigField("agc.reset.interval", "AGC reset interval (s)", ROUTING, FieldKind.NUMBER, min = 0.0, max = 1020.0, normalise = ::number),
-        ConfigField("multi.acks", "Multi-acks", ROUTING, FieldKind.CHOICE, listOf("0", "1")),
+        ConfigField("multi.acks", "Multi-acks", ROUTING, FieldKind.CHOICE, listOf("0", "1"), meanings = mapOf("0" to "Off", "1" to "On")),
         ConfigField("flood.max", "Max hops, flood", ROUTING, FieldKind.NUMBER, min = 0.0, max = 64.0, normalise = ::number),
         ConfigField("flood.max.advert", "Max hops, flood adverts", ROUTING, FieldKind.NUMBER, min = 0.0, max = 64.0, normalise = ::number),
         ConfigField("flood.max.unscoped", "Max hops, unscoped flood", ROUTING, FieldKind.NUMBER, min = 0.0, max = 255.0, normalise = ::number),
 
         ConfigField("flood.advert.interval", "Flood advert interval (hours)", ADVERTS, FieldKind.NUMBER, min = 0.0, max = 168.0,
-            normalise = ::number, hint = "3 to 168, or 0 to turn off"),
+            normalise = ::number, hint = "3 to 168, or 0 to turn off", check = zeroOr(3, "The flood advert interval")),
         ConfigField("advert.interval", "Zero-hop advert interval (minutes)", ADVERTS, FieldKind.NUMBER, min = 0.0, max = 240.0,
-            normalise = ::number, hint = "60 to 240, or 0 to turn off"),
+            normalise = ::number, hint = "60 to 240, or 0 to turn off", check = zeroOr(60, "The zero-hop advert interval")),
         ConfigField("advert.loc", "Location in adverts", ADVERTS, FieldKind.CHOICE, listOf("none", "share", "prefs"),
-            hint = "prefs = the latitude and longitude above"),
+            meanings = mapOf("none" to "Leave it out", "share" to "From the node's GPS", "prefs" to "The latitude and longitude set here")),
 
         ConfigField("powersaving", "Power saving", POWER, FieldKind.CHOICE, onOff, roles = setOf(Role.REPEATER),
             readCommand = "powersaving", writePrefix = "powersaving ",
             normalise = { v -> v.trim().lowercase().let { if (it.startsWith("on")) "on" else if (it.startsWith("off")) "off" else it } }),
     )
 
-    fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key }
+    fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key } ?: ObserverFields.all.firstOrNull { it.key == key }
+
+    /** The settings of a node of [role], with an [observer]'s own after the radio, where setting one up goes next. */
+    fun forNode(role: Role?, observer: List<ConfigField>): List<ConfigField> =
+        forRole(role).let { all -> all.filter { it.section == IDENTITY || it.section == RADIO } + observer + all.filter { it.section != IDENTITY && it.section != RADIO } }
 
     fun forRole(role: Role?): List<ConfigField> = all.filter { it.roles == null || role == null || role in it.roles }
 

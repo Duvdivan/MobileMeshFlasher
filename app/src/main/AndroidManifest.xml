@@ -1,19 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The only thing this app needs is to act as a USB host. It asks for no network, location or storage access. -->
+    <!-- The one thing this app needs is to act as a USB host. It asks for no network, location or storage access. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
 
+    <!-- These three keep a flash going when the screen is turned off or another app is opened. Android grants
+         them at installation without a question; none gives access to anything of the user's. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To say when a flash has ended. From Android 13 on it is off until the person turns it on, on the flashing screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
+        android:name=".App"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MobileMeshFlasher">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -24,9 +36,32 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/device_filter" />
+
+            <!-- A downloaded firmware file can be opened with this app, or shared to it. Android has no type of
+                 its own for .bin and .uf2 files, so they arrive as plain bytes. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/macbinary" />
+                <data android:mimeType="application/x-uf2" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/macbinary" />
+                <data android:mimeType="application/x-uf2" />
+            </intent-filter>
         </activity>
-        <activity android:name=".ConfigActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ConsoleActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".IdentifyActivity" android:exported="false" />
+        <service
+            android:name=".flash.FlashService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|shortService" />
     </application>
 </manifest>

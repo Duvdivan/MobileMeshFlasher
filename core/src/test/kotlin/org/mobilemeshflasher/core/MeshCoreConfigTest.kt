@@ -111,13 +111,14 @@ class MeshCoreConfigTest {
         assertEquals("s3cret", node.password)
     }
 
-    @Test fun `clearing a text setting sends the bare set command`() {
+    @Test fun `clearing a text setting keeps the space the firmware looks for`() {
         val node = FakeMeshNode().apply { settings["guest.password"] = "hello" }
         val config = NodeConfig(cli(node))
         val current = config.readAll(fields)
         node.commands.clear()
-        config.write(config.changes(mapOf("guest.password" to ""), current, fields))
-        assertEquals(listOf("set guest.password"), node.commands)
+        val results = config.write(config.changes(mapOf("guest.password" to ""), current, fields))
+        assertEquals(listOf("set guest.password "), node.commands)
+        assertTrue(results.single().ok, results.single().message)
         assertEquals("", node.settings["guest.password"])
     }
 

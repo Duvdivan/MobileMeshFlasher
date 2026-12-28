@@ -75,7 +75,7 @@ class BoardGuideTest {
         for (chip in listOf(EspChip.ESP32_S3, EspChip.ESP32, EspChip.ESP32_C3)) {
             val rom = FakeEspRom(1 shl 20, chip, jedecId = 0x1740C8)                 // an 8 MB part
             val before = rom.flash.copyOf()
-            val id = EspRomLoader(rom.link, chip.watchdogs != null, {}, FakeClock()).identify()
+            val id = EspRomLoader(rom.link, chip.watchdogs != null, {}, FakeClock()).apply { connect() }.identify()
             assertEquals(chip, id.chip)
             assertEquals(8L shl 20, id.flashBytes)
             assertTrue(rom.flash.contentEquals(before), "flash must be untouched")

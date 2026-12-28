@@ -7,16 +7,16 @@ import org.mobilemeshflasher.core.SerialLink
 import org.mobilemeshflasher.core.le32
 import java.io.ByteArrayOutputStream
 
-/**
- * Sends application firmware, or a replacement bootloader, to an nRF52 bootloader over USB serial (Nordic's legacy "HCI" DFU, the
- * protocol `adafruit-nrfutil dfu serial` speaks). Packet layout, order and pauses follow that tool;
- * the tests compare the bytes sent with what it sends.
- *
- * The board must already be in its bootloader. See [touchIntoBootloader] for getting it there.
- */
 /** Nothing answered the first packet: whatever is on the other end is not a bootloader waiting for an update. */
 class NotABootloaderException(message: String) : FlashException(message)
 
+/**
+ * Sends application firmware, or a replacement bootloader, to an nRF52 bootloader over USB serial (Nordic's
+ * legacy "HCI" DFU, the protocol `adafruit-nrfutil dfu serial` speaks). Packet layout, order and pauses
+ * follow that tool; the tests compare the bytes sent with what it sends.
+ *
+ * The board must already be in its bootloader. See [org.mobilemeshflasher.core.UsbTouch] for getting it there.
+ */
 class NrfSerialDfu(
     private val link: SerialLink,
     private val log: (String) -> Unit,
@@ -112,24 +112,5 @@ class NrfSerialDfu(
         private const val PAGE_ERASE_MS_X10 = 897L         // 89.7 ms per flash page
         private const val PAGE_WRITE_MS = 103L             // 102.4 ms, rounded up
         private const val ACK_TIMEOUT_MS = 1000L
-
-        /**
-         * Asks running firmware to restart into its bootloader: open the port at 1200 baud, then drop DTR.
-         * Firmware built on the Adafruit nRF52 core (MeshCore, Meshtastic) honours this. The board then
-         * disconnects and comes back as a different USB device.
-         */
-        fun touchIntoBootloader(link: SerialLink, clock: Clock = Clock.System) {
-            link.setBaudRate(1200)
-            link.setDtr(true)
-            clock.sleep(100)
-            // The board restarts the instant DTR drops, often before it has acknowledged the request, so
-            // an error here is the board leaving USB as asked, not a failure.
-            try {
-                link.setDtr(false)
-            } catch (e: Exception) {
-                return
-            }
-            clock.sleep(100)
-        }
     }
 }

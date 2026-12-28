@@ -30,30 +30,17 @@ class EspImage(val data: ByteArray, val fileName: String) {
     val chipId: Int? = if (headerAt >= 0) data.u16(headerAt + 12) else null
 
     /** A full image carries a partition table at 0x8000. */
-    val hasPartitionTable: Boolean =
-        data.size > 0x8002 && (data[0x8000].toInt() and 0xFF) == 0xAA && (data[0x8001].toInt() and 0xFF) == 0x50
+    val hasPartitionTable: Boolean = PartitionTable.startsAt(data, PartitionTable.ADDRESS)
 
+    /**
+     * True for a full image, which holds everything a blank board needs to start. Told by its layout, or by
+     * a name that says so: images built on Zephyr have no partition table at the usual place.
+     */
     val looksMerged: Boolean = headerAt == 0x1000 || hasPartitionTable ||
         fileName.lowercase().let { "merged" in it || "factory" in it }
 
-    /** One entry of the partition table a full image carries: a named region of the board's flash. */
-    class Partition(val name: String, val type: Int, val subtype: Int, val offset: Long, val size: Long) {
-        /** The second application slot, where an over-the-air update (or its helper program) lives. */
-        val isSecondApp: Boolean get() = type == 0 && subtype == 0x11
-        /** A data partition holding a SPIFFS or LittleFS filesystem. */
-        val isFilesystem: Boolean get() = type == 1 && (subtype == 0x82 || subtype == 0x83)
-    }
-
     /** The partition table inside a full image; empty for an app-only file. */
-    val partitions: List<Partition> = buildList {
-        if (!hasPartitionTable) return@buildList
-        var at = 0x8000
-        while (at + 32 <= data.size && at < 0x8C00 && (data[at].toInt() and 0xFF) == 0xAA && (data[at + 1].toInt() and 0xFF) == 0x50) {
-            val name = String(data, at + 12, 16, Charsets.ISO_8859_1).substringBefore('\u0000')
-            add(Partition(name, data[at + 2].toInt() and 0xFF, data[at + 3].toInt() and 0xFF, data.u32(at + 4), data.u32(at + 8)))
-            at += 32
-        }
-    }
+    val partitions: List<Partition> = if (hasPartitionTable) PartitionTable.read(data, PartitionTable.ADDRESS) else emptyList()
 
     /** The project name an application image carries in its description block, or null if it has none. */
     val projectName: String? = run {

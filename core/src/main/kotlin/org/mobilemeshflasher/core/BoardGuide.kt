@@ -6,8 +6,8 @@ import java.net.URLEncoder
 /**
  * Help for working out which board is on the cable when USB alone cannot say.
  *
- * An nRF52 board announces a name, which narrows it to the boards that share that name. An ESP32 board
- * announces only its USB chip, so the guide reads what can be read without writing anything (the chip,
+ * An nRF52 board announces a name, which narrows it to the boards that share that name. Nearly every ESP32
+ * board announces only its USB chip, so the guide reads what can be read without writing anything (the chip,
  * the flash size) and lists the boards in the two projects' published data that fit. That narrows the
  * field; it does not finish the job. The last step is the person looking at the board, so the guide asks
  * what they can see (the screen, a GPS, a radio chip's name), sets the answers against what each board's
@@ -131,7 +131,7 @@ object BoardGuide {
         "Look for a name printed on the board itself: often on the back, beside the antenna connector, or on the metal shield over the radio. Compare it with the names in the list, including the revision (V3 and V4 are different boards).",
         "Compare the board with the pictures: the screen (none, a small black-and-white one, colour, e-paper), the number and place of the buttons, and the connectors.",
         "Check what you ordered. The seller's listing or the box usually names the exact model and revision.",
-        "If the board came with firmware, the firmware may know: use “Ask the firmware” above. It works for Meshtastic and for MeshCore repeater, room server and sensor firmware, and changes nothing on the node.",
+        "If the board came with firmware, the firmware may know: use “Ask firmware” above. It works for Meshtastic, and for MeshCore repeaters, room servers, sensors and USB companions, and changes nothing on the node.",
         "If you are still between two boards, do not settle it with a bootloader update. Firmware for the wrong board of the same chip usually just does not work and can be replaced; a bootloader for the wrong board can need a debug probe to undo.",
     )
 }

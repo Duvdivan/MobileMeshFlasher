@@ -16,9 +16,12 @@ class FakeEspRom(flashSize: Int, val chip: EspChip = EspChip.ESP32_S3, var jedec
     val regOps = mutableListOf<List<Any>>()
     val regWrites: List<Pair<Long, Long>> get() = regOps.filter { it[0] == "w" }.map { it[1] as Long to it[2] as Long }
     val regs = mutableMapOf<Long, Long>()
+    /** Writes to part of a register: [address, value, mask]. */
+    val maskedWrites = mutableListOf<List<Long>>()
     val ops = mutableListOf<Int>()
     var answersToSync = true
     var failOp: Int? = null                          // answer this command with an error status
+    var damagedBlocks = 0                            // this many blocks arrive garbled before one gets through
     var corruptAfterWrite = false                    // flip a flash byte after the data arrives
     var secureDownload = false
     var paramsSize = -1L
@@ -94,10 +97,10 @@ class FakeEspRom(flashSize: Int, val chip: EspChip = EspChip.ESP32_S3, var jedec
             }
             EspProtocol.WRITE_REG -> {
                 require(len == 16)
-                val addr = data.u32(0); val value = data.u32(4)
-                require(data.u32(8) == 0xFFFFFFFFL && data.u32(12) == 0L) { "mask / delay" }
-                regOps += listOf("w", addr, value)
-                regs[addr] = value
+                val addr = data.u32(0); val value = data.u32(4); val mask = data.u32(8)
+                require(data.u32(12) == 0L) { "delay" }
+                if (mask != 0xFFFFFFFFL) maskedWrites += listOf(addr, value, mask) else regOps += listOf("w", addr, value)
+                regs[addr] = ((regs[addr] ?: 0) and mask.inv() and 0xFFFFFFFFL) or (value and mask)
                 // Starting a user command on the SPI controller: the "flash chip" answers into W0 and the bit self-clears.
                 if (addr == chip.spiBase && value and EspProtocol.SPI_CMD_USR != 0L) {
                     val usr2 = regs[chip.spiBase + chip.spiUsr2] ?: 0
@@ -108,6 +111,12 @@ class FakeEspRom(flashSize: Int, val chip: EspChip = EspChip.ESP32_S3, var jedec
             }
             EspProtocol.SPI_ATTACH -> { require(len == 8); reply(op) }
             EspProtocol.SPI_SET_PARAMS -> { require(len == 24); paramsSize = data.u32(4); reply(op) }
+            EspProtocol.READ_FLASH_SLOW -> {
+                require(len == 8)
+                val at = data.u32(0).toInt(); val n = data.u32(4).toInt()
+                require(n in 1..64) { "the ROM reads at most 64 bytes" }
+                reply(op, body = flash.copyOfRange(at, at + n).copyOf(64))
+            }
             EspProtocol.CHANGE_BAUDRATE -> { require(len == 8); reply(op) }
             EspProtocol.FLASH_DEFL_BEGIN -> {
                 require(len == chip.deflBeginWords * 4) { "${chip.label} expects ${chip.deflBeginWords} words, got $len bytes" }
@@ -123,6 +132,7 @@ class FakeEspRom(flashSize: Int, val chip: EspChip = EspChip.ESP32_S3, var jedec
             EspProtocol.FLASH_DEFL_DATA -> {
                 val n = data.u32(0).toInt(); val seq = data.u32(4).toInt()
                 require(data.size == 16 + n && n <= 0x400) { "block length" }
+                if (damagedBlocks > 0) { damagedBlocks--; return reply(op, error = 0x07) }
                 require(seq == nextSeq++ && seq < expectedBlocks) { "block out of order: $seq" }
                 val block = data.copyOfRange(16, data.size)
                 if (chk != EspProtocol.checksum(block)) return reply(op, error = 0x07)
