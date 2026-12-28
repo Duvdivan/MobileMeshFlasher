@@ -335,7 +335,7 @@ def cut_off_while_flashing(t):
 
 
 def stopping_part_way(t):
-    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode()).plug(); t.watch.until("ESP32 board")
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode()).plug(); b.block_seconds = 0.5; t.watch.until("ESP32 board")
     t.load("ESP32-S3__heltec_v3-merged.bin", "Heltec_v3_repeater-v1.19.0-a292187-merged.bin", "Heltec v3 repeater")
     def stop(): p.wait_for("writing, ", 20); p.press("stop"); p.wait_for("Stop flashing"); p.tap("^Stop$", scroll=False)
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")

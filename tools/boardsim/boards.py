@@ -307,6 +307,7 @@ class EspBoard:
         self.log = []
         self.fail_at_block = None            # unplug the cable at this block of the next write
         self.corrupt = False                 # the last byte of a write does not hold
+        self.block_seconds = 0               # how long each block takes, for a test that has to get in while it writes
         self.noisy_above, self.noise_every = None, 1      # above this speed, one block in so many arrives garbled
         self.arrived = self.damaged = 0
         self.regs = {}
@@ -446,6 +447,7 @@ class EspBoard:
             self.arrived += 1
             if self.noisy_above and self.baud > self.noisy_above and self.arrived % self.noise_every == 0: self.damaged += 1; self._reply(op, error=0x07); return
             if n != len(block) or total != check or seq != self.next or self.inflate is None: self._reply(op, error=0x07); return
+            if self.block_seconds: time.sleep(self.block_seconds)
             self.next += 1
             out = self.inflate.decompress(block)
             if self.at + len(out) > self.end: self._reply(op, error=0x06); return
