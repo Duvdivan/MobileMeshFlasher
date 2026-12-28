@@ -1,0 +1,326 @@
+# How it works
+
+The front page says what the app does. This is how, and why it does it that way.
+
+- [Recognising a board](#recognising-a-board)
+- [Flashing ESP32 boards](#flashing-esp32-boards)
+- [Flashing nRF52 boards](#flashing-nrf52-boards)
+- [nRF52 bootloader updates](#nrf52-bootloader-updates)
+- [Copying onto a board's drive](#copying-onto-a-boards-drive)
+- [Erasing everything](#erasing-everything)
+- [Meshtastic firmware](#meshtastic-firmware)
+- [Staying alive during a flash](#staying-alive-during-a-flash)
+- [Android's questions about USB](#androids-questions-about-usb)
+- [Node settings](#node-settings)
+- [Identifying a board](#identifying-a-board)
+- [Where the board list comes from](#where-the-board-list-comes-from)
+- [What has run on real boards](#what-has-run-on-real-boards)
+
+## Recognising a board
+
+The app works the board out from the cable and the file, so nobody has to pick from a list.
+
+The **board on the cable** comes first. A file left over from the last board must not decide what this one is;
+an early version let it, which hid a plugged-in Heltec V4 behind an nRF52 file. The **file** decides only when
+nothing is plugged in, or when the board's USB id is one that ESP32 and nRF52 boards share.
+
+**nRF52 boards** are recognised by the name they announce, which gives the one thing that differs between them:
+where firmware starts (SoftDevice v6 or v7). Related boards share a name (every RAK4631-based board says
+"WisCore RAK4631 Board"), and a name is only used when every board that announces it has the same layout. A
+board the app cannot recognise can still take a `.zip` update package, which the bootloader places itself.
+Only a `.uf2` and the erase need the model.
+
+**ESP32 boards** mostly cannot be named. Their USB port belongs either to a bridge chip or to the ESP32 itself,
+and both say the same thing on every board. The exception is a board whose firmware runs the USB port (Arduino's
+"USB mode 0"): it announces its board definition's name. In MeshCore's builds that is the Station G2 and G3,
+T-Beam 1W, Vision Master E213 and E290, and Wireless Tracker v2, and the app recognises those outright.
+
+**Pico boards** say which chip they have on their drive.
+
+**Boards that say the same thing.** RAK3401 boards (the 1 W core) have been found shipped carrying the RAK4631's
+bootloader, and Meshtastic's RAK3401 firmware announces the RAK4631's name too, so a RAK3401 can look exactly
+like a RAK4631. The two need different firmware and different bootloader updates, so when a board announces
+itself as a RAK4631 the app asks once which it is. The answer holds until the board is unplugged.
+
+**Bootloader or firmware?** An nRF52 board showing a drive is in its bootloader. Otherwise the name decides,
+where it is known to belong to only one of the two, and then the id, where that is reliable. The Seeed Wio
+Tracker L1 uses one id for both, so when the app cannot tell, it asks the board to enter its bootloader anyway
+(a bootloader ignores the request), and if nothing answers as a bootloader it asks and tries once more.
+
+**The file's name.** Both projects name their files to a pattern (`heltec_v4_repeater-v1.19.0-a292187-merged.bin`,
+`firmware-heltec-v3-2.7.26.54e0d8d.factory.bin`), so the app can say what was picked and point out a clash with
+the board on the cable. A name is a label, not proof, so it never decides what is written, and a board is only
+named when the file's own word for it is exactly one the app knows.
+
+## Flashing ESP32 boards
+
+The app talks to the bootloader built into the chip's ROM, the same one `esptool` uses: reset into it, identify
+the chip, read the flash chip's size, erase, write compressed data, then have the chip checksum what it holds
+and compare that with the file. A full image is written at `0x0`, an app-only update at `0x10000`.
+
+Getting a board into its bootloader depends on what drives its USB port:
+
+| USB port | How |
+| --- | --- |
+| A bridge chip (CP210x, CH34x, CH910x, FTDI), as on a Heltec V3 | the two serial control lines, wired to reset and boot |
+| The chip's own (Heltec V4 and most S3, C3 and C6 boards) | the chip's USB port decodes the same two lines itself. Its watchdogs are then turned off, as `esptool` does, or a long erase can end in a surprise reset |
+| The firmware's (Station G2 and the others above) | set the port to 1200 baud. The firmware restarts into the bootloader and the board comes back as a new USB device. The bit that keeps it there is cleared before the final restart, as `esptool` does |
+
+**When data gets garbled on the way**, by a long cable or an adapter, the board says so and the app sends that block
+again. If a board with a bridge chip cannot be written at full speed (921,600 baud) at all, the app starts over at
+460,800 and then at 115,200, and says that it is doing so. The same fault twice running is taken for the board's own
+and reported.
+
+**A file that is refused** (the wrong chip, too little flash) is refused before anything is written, and the board is
+then restarted into the firmware it had.
+
+**App-only updates** lean on what the board already holds, so the app reads that first (a few kilobytes):
+
+- No partition table: the board was erased or never flashed, and the update would not start. Refused.
+- The table gives firmware a different address, or less room than the file needs. Refused.
+- The board last took an update over Wi-Fi, and so starts from its *second* firmware slot. New firmware in the
+  first would never run. The note saying which slot to start is blanked after the new firmware is verified,
+  which sends the board back to the first. Doing it last means a flash cut short leaves the old firmware running.
+
+Erasing first is refused for an app-only file: it would remove the bootloader and partition table too.
+
+## Flashing nRF52 boards
+
+The app asks the running firmware to restart into its bootloader (set the port to 1200 baud, drop DTR), waits
+for the board to come back as a bootloader, and sends the firmware with Nordic's legacy serial DFU, the protocol
+of `adafruit-nrfutil dfu serial`. A `.uf2` is unpacked and sent the same way. The bootloader checks the
+firmware's CRC before it will start it.
+
+It does not report its verdict over the cable. A board that restarts and appears as running firmware accepted
+it; one that stays in, or returns to, its bootloader did not.
+
+Application firmware never touches the bootloader: packages that replace the bootloader or SoftDevice are
+refused, as is an application `.uf2` aimed at any other address.
+
+## nRF52 bootloader updates
+
+A bootloader update (the `update-…_nosd.uf2` files from Adafruit-style bootloader releases, including OTAFIX) is
+recognised by its UF2 family, extracted, and sent with the same serial DFU in bootloader mode. Before anything
+is sent, the app requires that:
+
+- every block belongs to the bootloader family and none targets flash outside the bootloader's own area, so a
+  file that bundles a SoftDevice is refused;
+- the code starts at `0xF4000` with a plausible start-up table;
+- the UICR words naming the bootloader's address and the MBR parameter page are unchanged, and the settings
+  block names the expected USB id: the checks the bootloader itself makes when the file is copied to its drive;
+- the `Board-ID` inside is one that this board takes, and the bootloader now installed does not say it belongs
+  to a different board.
+
+Serial DFU stages the new bootloader where the application starts, so the firmware is erased and has to be
+flashed again. Settings live at the top of flash and are not in the erased part.
+
+**Afterwards the board stays off USB.** With no firmware to start, a stock Adafruit bootloader shows up on USB,
+but an OTAFIX one waits for a Bluetooth update instead (its `main.c` defaults to OTA when there is no valid
+application and no explicit request). So the app expects the board to stay away, asks for a double-tap of RESET,
+and watches for up to three minutes. The name the board then announces is compared with the new bootloader's: a
+changed name confirms the update; an unchanged one proves nothing when the same bootloader was only brought up
+to date.
+
+## Copying onto a board's drive
+
+A Pico's boot ROM has no serial update. It takes a `.uf2` copied onto the USB drive it shows when plugged in with
+BOOTSEL held. A Pico already running MeshCore or Meshtastic can be sent there by the app instead: the Arduino core
+both projects build on restarts into the bootloader on the same 1200-baud request the other boards take.
+
+The app watches for the drive to appear and opens Android's folder chooser on it, so Android writes the file exactly
+as a file manager would. The same route is offered for nRF52 `.uf2` files; it is the one the bootloader's authors
+recommend, and for a bootloader update it leaves the board's firmware in place.
+
+The drive's `INFO_UF2.TXT` is read first. A folder without one is refused, a Pico file only goes to a Pico, and an
+nRF52 file only to an nRF52. If an nRF52 drive names a different board, the app asks, because a board can
+legitimately carry another model's bootloader. A board restarts as soon as it has the whole file, so the drive
+disappearing means "accepted"; one still there afterwards means the board ignored the file.
+
+## Erasing everything
+
+**ESP32:** the whole flash chip is erased before writing.
+
+**nRF52:** a serial update erases only the room the new firmware needs, and cannot reach the pages where firmware
+keeps settings, identity and contacts. So the app first sends a 364-byte program of its own as if it were
+firmware (`tools/eraser/erase.S`). It erases every page between itself and the bootloader, then restarts the
+board into its bootloader, and the app flashes the real firmware. The board is off USB for about 20 seconds
+meanwhile.
+
+- The upper limit is the bootloader address the chip itself records (UICR). If that is not a page-aligned address
+  above the program and inside the chip, nothing is erased.
+- The bootloader, the SoftDevice below the program, and the pages above the bootloader are never touched. Any
+  fault ends in "restart into the bootloader".
+- It asks for the bootloader's serial-only mode, the one without a drive: a phone mounts a drive, and Samsung
+  phones then warn "A USB storage device was removed unsafely" when flashing makes it disappear.
+- It does not reach a separate (QSPI) flash chip. MeshCore companion firmware keeps contacts there on the T-Echo,
+  Nano G2 Ultra, ThinkNode M1, Wio Tracker L1 and Xiao nRF52; MeshCore publishes a `…_QSPIFlash_Format` package
+  for each, which this app can flash like any other.
+
+**Pico:** not offered; a Pico is wiped with Raspberry Pi's own `flash_nuke.uf2`, copied to its drive.
+
+## Meshtastic firmware
+
+A full Meshtastic install on an ESP32 board is three files: the `.factory.bin` at `0x0`, the update helper
+(`mt-<chip>-ota.bin`, or `bleota….bin` in older releases), and the filesystem image (`littlefs-….bin`).
+
+**From a release zip.** Meshtastic publishes one zip per chip family (`firmware-esp32s3-<version>.zip` holds 237
+files for 58 boards). The app lists the boards in it, the one on the cable first when it is known, and takes out
+the files for the one picked. The update helper is whichever one in the zip is built for the firmware's chip. The
+zip is read by its table of contents from a copy in the app's cache, so 170 MB is never held in memory.
+
+**By hand**, the three can be chosen one at a time, under *Advanced*.
+
+Either way the extra files are placed from the partition table inside the firmware itself, not from a table in
+the app. A helper built for another chip, a filesystem image made for another partition size, anything that does
+not fit or overlaps, and a helper chosen as the main file (on its own it would replace the firmware) are refused.
+
+## Staying alive during a flash
+
+A flash belongs to the app, not to a screen. While one runs, a foreground service keeps Android from freezing the
+app and a wake lock keeps the processor on, so the screen can be turned off and other apps used. Turning the
+phone, pressing back, or swiping the app away does not stop it. Three of the app's permissions are for that; Android
+grants them without asking, and none gives access to anything of yours. The fourth, notifications, is only for saying
+that a flash has ended. From Android 13 on it stays off unless you tap *Notify me* during a flash.
+
+Android closes an app that was swiped away as soon as its service ends, which is the moment the flash does. So if
+nobody is looking when a flash ends, its result is kept in a file and shown when the app is next opened. A flash that
+was itself cut off, by the phone switching off for example, is recognised the same way, and the app says that the board
+may hold only part of the file.
+
+## Android's questions about USB
+
+Android asks for permission for each new USB connection, and a board that restarts makes a new one, so erasing
+and flashing an nRF52 board needs it three times. When a board this app knows appears, Android puts up its own
+question ("Open Mobile Mesh Flasher to handle …?"), and a yes there gives access too. The app watches for that one
+to come and go, which shows as its own screen being covered, and only asks itself if access is still missing, so the
+two do not pile up. Ticking *Always open* stops Android asking for that board at all.
+
+## Node settings
+
+The form is built from what the node reports. Each field maps to one command from MeshCore's
+`docs/cli_commands.md`. Only fields that differ from the node are written, every value is checked before anything
+is sent, the node's answer to each command is logged, and the settings are read back afterwards. A setting the
+node's firmware does not have is left off the form, and one the node refuses stays in it, marked.
+
+A **saved settings file** is a small JSON document of names and values. It never contains a node's identity, so
+each node a file is loaded onto keeps its own. Passwords and tokens are included only if you have just typed them and
+agree to store them in plain text.
+
+**Observers.** Observer firmware is a [community build](https://github.com/agessaman/MeshCore) of a repeater or room
+server that also reports what it hears to MQTT brokers over Wi-Fi. The app asks each node one question (`get
+wifi.ssid`) that only an observer can answer, and then adds its settings to the form: the Wi-Fi network, the region
+code, up to six brokers, and what to report. The brokers offered are the ones that node's own firmware lists. An
+address or login is only asked for when the chosen broker needs one. The Wi-Fi password, broker passwords and tokens
+are never read from the node; you can only type new ones. A card at the top says whether Wi-Fi is joined and which
+brokers are taking its reports, in the node's own words.
+
+**Path hash size.** MeshCore's default is a 1-byte path hash, the ID a node writes into packet paths. There are
+only 256 of those, so in a busy area several repeaters share one and cannot be told apart. When a node is found on
+1 byte the app says so, recommends 2 or 3 bytes, and switches with one tap. The node forwards 1, 2 and 3-byte
+packets either way. The trade-offs MeshCore documents: a shorter longest flood path (64, 32 or 21 hops), and that
+firmware 1.13.0 and older drops packets with longer hashes.
+
+**Identity key.** A node's private key is its identity, and its public key follows from it. The app can give the
+node a new random key, set one you enter (128 hex characters, MeshCore's own format), or show the key so it can be
+backed up. A new key is generated the way the firmware generates one. The node checks any key itself and keeps its
+old one if it refuses. The private key is never written to the log or to a saved file, and reading the settings
+never asks for it.
+
+The regional radio presets are a snapshot of MeshCore's community list. The app has no network access and cannot
+refresh them; check a preset against your local mesh.
+
+## Identifying a board
+
+A guide for when USB does not name the board. It never writes to it.
+
+1. **Read the chip.** Its type and flash size, from the ROM bootloader. That rules out every board built on
+   another chip, and those whose firmware is laid out for more flash than the board has.
+2. **Ask its firmware.** Meshtastic names the exact build it is; MeshCore repeaters, room servers and sensors
+   answer the `board` command; MeshCore USB companions answer the first question the MeshCore apps ask. Each is
+   asked in its own way, and none of the questions changes anything. Companions built for Bluetooth or Wi-Fi do
+   not listen on USB.
+3. **Say what you can see:** the maker, the kind of screen, whether a GPS is built in, the radio chip's name. Each
+   answer is held against what the firmware for each board is built to drive. A question is only asked when its
+   answer could tell the remaining boards apart, and boards that do not fit are listed last with the reason, not
+   hidden.
+4. **Compare pictures** and tap *This is my board*. The flash screen then holds the file's name against it.
+
+A Heltec V3 (ESP32-S3, 8 MB, CP2102) comes down from 96 ESP32 boards to 37 by its chip, 9 by its maker, and 2 by
+its screen. The other is the Wireless Stick Lite V3, whose firmware looks for a screen that board does not carry.
+
+What the published data can and cannot say:
+
+- **Screen** is stated for 146 of the 156 boards. Meshtastic firmware that names no screen looks for a small one
+  at start-up, so such a board fits both "small, black and white" and "none".
+- **Radio chip** is stated for 148. Firmware for some boards tries several, and such a board fits any of them.
+- **GPS** is stated loosely: the source names one for boards with a socket for it as well as for boards with one
+  built in. So only "yes, built in" is used, and only against the 32 boards whose firmware has no GPS at all.
+- Ten ESP32 boards have no chip stated and are listed as not placed, the two projects disagree about four boards'
+  flash size, and USB ids are sometimes copied between board definitions, so softer facts only change the order.
+- Revisions the lists do not separate (a Heltec V4 and a V4.3) cannot be told apart.
+
+There are no photographs in the app: none are published under a licence it could include. It links to
+Meshtastic's drawings and to a web picture search instead.
+
+## Where the board list comes from
+
+`core/.../BoardCatalog.kt` is generated by `tools/make_catalog.py`. Nothing in it is typed in from memory.
+
+| List | ESP32 family | nRF52840 | Pico | Nothing to flash |
+| --- | --- | --- | --- | --- |
+| MeshCore's web flasher (71 entries) | 39 | 30 | 2 | none |
+| Meshtastic's web flasher (124 entries) | 75 | 43 | 4 | 2 Linux devices |
+
+They name much of the same hardware, so they are merged into 156 boards, each keeping the other project's name for
+it. Two entries are merged when the app would treat them identically and their names are equal once case,
+punctuation and a few filler words are set aside. A wrong merge could only mislabel a row, never change what is
+written.
+
+- **From MeshCore's flasher:** names, chip type, the SoftDevice version and bootloader files for nRF52 boards, and
+  the firmware file names. The generator stops if the flasher and the firmware repository disagree about a
+  board's SoftDevice.
+- **From both firmware repositories:** the USB names boards announce, and what each board's firmware is built to
+  drive (screen, radio chip, GPS), read with the board's own build flags by `tools/board_features.py`.
+- **From OTAFIX's `board.h` files:** the Board-ID, USB id and name each bootloader carries.
+- **From Meshtastic's hardware list:** names, chip, partition scheme, and hardware model numbers.
+
+For an ESP32 board none of this decides anything about a flash: the chip and its flash are read from the hardware.
+
+```
+python tools/make_catalog.py <MeshCore flasher config.json> <MeshCore checkout> <OTAFIX checkout> \
+                             <Meshtastic hardware-list.json> <Meshtastic firmware checkout>
+```
+
+## Flashing from a phone without this app
+
+Both projects' web flashers can reach some boards from Chrome on Android, and for a plain flash that may be all you
+need. As read from each flasher's code on 2026-12-26, not tested: **MeshCore's** uses WebUSB, with a serial
+polyfill for boards whose USB port is the chip's own; it has no drivers for USB-serial bridge chips such as the
+Heltec V3's. **Meshtastic's** relies on Chrome's own Web Serial, which Android gained only recently and only on
+some phones.
+
+## What has run on real boards
+
+On the owner's phone, with versions 0.6 to 0.9 (December 2026):
+
+- **RAK4631:** four runs of erase-then-flash (MeshCore companion, repeater, room server, and a custom repeater
+  build). Each time the board came back in its bootloader about 18 seconds after the erase program was accepted.
+  Node settings worked against the repeater.
+- **RAK3401 that arrived carrying the RAK4631's bootloader:** a bootloader update over the cable, confirmed by the
+  name on its drive afterwards, then erased and flashed. The same update was also done by copying to the drive.
+- **Heltec V4 and V4.3** (ESP32-S3, 16 MB, the chip's own USB): full erase, MeshCore companion, written and
+  verified; and a three-file Meshtastic 2.7.26 install from the release zip, and back again.
+- **Seeed Wio Tracker L1 Pro:** companion `.uf2` and repeater package, erased and flashed.
+- **Heltec V3** (CP2102), by a tester with version 1.0: flashed, and set up in node settings.
+
+**Version 2.0 has not been run on a real board yet.** Its flashing engines are the ones above, with the additions
+listed here, which have only been run on [simulated boards](BUILDING.md#simulated-boards): entering the bootloader
+of boards whose firmware runs the USB port, the checks before an app-only update, resending damaged blocks and the
+second go at a lower speed, sending each block to Android in one piece (about three times faster in the simulator;
+how much on a phone is not known), and asking companion and Meshtastic firmware what it is. Setting up an observer
+has only been tried on a simulated one, written from its firmware's source, though real observer files are read
+correctly. Copying to a Pico's drive, and asking a Pico to show it, have never been tried with a real Pico.
+
+If a flash or the erase stops part-way, both kinds of chip stay recoverable over USB: the ESP32's ROM bootloader
+cannot be overwritten, and flashing firmware never touches the nRF52's. A bootloader update that goes wrong can
+need a debug probe.
