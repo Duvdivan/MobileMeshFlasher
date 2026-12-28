@@ -36,6 +36,9 @@ and `tools/make_meshtastic_goldens.py`.
   serial package, except for blank padding.
 - A simulated ESP32 ROM decompresses what is written and checksums it, so a whole flash, erase and verify is
   followed end to end, failures included. A simulated MeshCore node does the same for the settings.
+- The key search's arithmetic is compared with whole-number arithmetic, its public keys with RFC 8032's and with a key
+  pair in MeshCore's source, and a key it finds signs a message that Java's own Ed25519 accepts.
+- Which file is for which board is tested on a cut of what the publishers really had on offer on one day.
 - The erase program for nRF52 boards is built and run in a CPU emulator by `tools/make_eraser.py`, at both
   addresses a bootloader can place it, with implausible bootloader addresses and faults, and is only written out
   if each run erased exactly the expected pages.
@@ -59,7 +62,7 @@ It works because the emulator's kernel has a USB/IP client. A small program in t
 kernel a network connection, and `usbip.py` answers on the other end as a USB device would. `boards.py` has the
 boards: ESP32 boards with a CP210x, a CH340, the chip's own port, or a port run by the firmware, with a ROM
 bootloader and flash behind it; and nRF52 boards with an Adafruit-style bootloader. They run a MeshCore node, a
-MeshCore companion or a Meshtastic node, and can be told to misbehave: lose an answer, corrupt a byte, turn
+MeshCore companion, an observer, a PowerSaving build or a Meshtastic node, and can be told to misbehave: lose an answer, corrupt a byte, turn
 firmware down, or have the cable pulled part-way.
 
 ```
@@ -75,6 +78,12 @@ python test_nrf52.py   <folder of real firmware files>
 python test_screens.py <folder of real firmware files>
 python test_files.py   <folder of real firmware files>
 ```
+
+Two emulators can share the work: start the second on port 5556, give `prepare_emulator.sh` a third argument (its own
+port, such as 3241), and set `ANDROID_SERIAL`, `SIM_PORT` (that port) and `UI_PORT` (such as 9010) for its scripts.
+
+`-PwebAgent=<text>` builds an app that introduces itself to web servers as something else, for a test build that should
+not be counted as the real one.
 
 The firmware files are real releases and are not in this repository: MeshCore images for several chips, Meshtastic's
 release zips for ESP32-S3 and nRF52840, its RAK4631 and Pico files, and the OTAFIX files from the golden folder. The

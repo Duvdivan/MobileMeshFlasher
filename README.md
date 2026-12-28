@@ -5,8 +5,9 @@ Flash and set up mesh radios over USB with an Android phone. No computer require
 For [MeshCore](https://meshcore.io) and [Meshtastic](https://meshtastic.org) firmware, on ESP32, nRF52 and
 Raspberry Pi Pico boards.
 
-> This page describes version 2.0, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases/tag/v2.0.0)
-> that has not been tried on real boards yet. The latest full release, 1.0.1, is older and looks different.
+> This page describes version 2.1, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases/tag/v2.1.0).
+> Its flashing has run on a few real boards; what is new in 2.1 has only run on simulated ones. The latest full
+> release, 1.0.1, is older and looks different.
 
 <p>
 <img src="docs/images/main.jpg" width="24%" alt="The main screen, with a Heltec V3 plugged in and a repeater file loaded">
@@ -14,17 +15,29 @@ Raspberry Pi Pico boards.
 <img src="docs/images/node-settings.jpg" width="24%" alt="The settings of a MeshCore repeater that is also an observer, with the state of its connections">
 <img src="docs/images/identify.jpg" width="24%" alt="The guide to identifying a board">
 </p>
+<p>
+<img src="docs/images/download.jpg" width="24%" alt="The latest firmware of each publisher, the board on the cable first">
+<img src="docs/images/map.jpg" width="24%" alt="Picking a node's place on a map, under a pin that stays in the middle">
+<img src="docs/images/power.jpg" width="24%" alt="Power saving settings, with how much the receiver is asleep at the moment">
+<img src="docs/images/vanity-key.jpg" width="24%" alt="A new key whose public key starts with C0FFEE">
+</p>
 
 - **Flash** a companion, repeater, room server or observer, with a check of the file before and of the board after.
+- **Download the latest firmware** for your board in the app: MeshCore, Meshtastic, observers, ZephCore and OTAFIX
+  bootloaders. Off until you allow it.
 - **Give it a whole Meshtastic release zip** and it finds the files for your board.
 - **Start fresh** with a complete erase, on ESP32 and nRF52 alike.
 - **Update nRF52 bootloaders** over the cable.
 - **Set up MeshCore repeaters, room servers and sensors**: every setting in one form, saved to a file to load onto the next one.
 - **Set up observers** too: their Wi-Fi, region code and brokers, and whether the reports are getting out.
+- **Tune power saving** on EasySkyMesh builds: receiver and GPS sleep, the receive amplifier, a low-battery cutoff.
+- **Pick a node's place on a map**, and **make a key that starts as you like**, such as `C0FFEE…`.
 - **Find out which board you have**, when USB does not say.
 - **Talk to a board** through a serial console.
 
-It works offline. It has no network, location or storage access, and no advertising or tracking.
+It works offline, and has no access to your location or files. Downloading firmware and the map need the internet;
+the app asks before it first goes online, and [says with whom it talks](docs/HOW_IT_WORKS.md#going-online). No
+advertising, no tracking.
 
 ## Use at your own risk
 
@@ -66,12 +79,14 @@ and the other way round.
 
 1. **Plug in the board.** The app says what it found. If Android asks to open the app for the board, tick
    *Always open*: a board that restarts counts as a new one, and Android otherwise asks each time.
-2. **Choose the firmware.** Pick a file in the app, or open a download with it. *Where to get firmware* lists
-   the places to download from.
+2. **Choose the firmware.** Tap *Download the latest*, pick a file from the phone, or open a download with the app.
 3. **Flash.** The app shows each step and checks the result. You can turn the screen off or use another app
    meanwhile, and be told when it is done; just leave the cable alone.
 4. **Set it up.** For a MeshCore repeater, room server or sensor, tap *Set up this node*. Companions are set
    up from the MeshCore app, and Meshtastic nodes from the Meshtastic app.
+
+**For an observer**, take the *Observer* firmware under *Download the latest*. After flashing, *Set up this node*
+shows its Wi-Fi, region code and brokers.
 
 ### If the board does not show up
 
@@ -111,7 +126,10 @@ What it cannot check is that an ESP32 file is for your *exact* board. USB says w
 not which board it is on, so a Heltec V3 looks like any other board with the same USB chip. That is what
 *Identify it* is for.
 
-## Where to get firmware
+## Where firmware comes from
+
+*Download the latest* fetches the newest stable release from all of these but EasySkyMesh, whose site builds each file
+when you ask for it. A file from any of them can also be downloaded in a browser and opened with the app.
 
 | Source | What it is |
 | --- | --- |

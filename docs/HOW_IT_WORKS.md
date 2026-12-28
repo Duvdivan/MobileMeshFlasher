@@ -9,6 +9,7 @@ The front page says what the app does. This is how, and why it does it that way.
 - [Copying onto a board's drive](#copying-onto-a-boards-drive)
 - [Erasing everything](#erasing-everything)
 - [Meshtastic firmware](#meshtastic-firmware)
+- [Going online](#going-online)
 - [Staying alive during a flash](#staying-alive-during-a-flash)
 - [Android's questions about USB](#androids-questions-about-usb)
 - [Node settings](#node-settings)
@@ -40,7 +41,15 @@ T-Beam 1W, Vision Master E213 and E290, and Wireless Tracker v2, and the app rec
 **Boards that say the same thing.** RAK3401 boards (the 1 W core) have been found shipped carrying the RAK4631's
 bootloader, and Meshtastic's RAK3401 firmware announces the RAK4631's name too, so a RAK3401 can look exactly
 like a RAK4631. The two need different firmware and different bootloader updates, so when a board announces
-itself as a RAK4631 the app asks once which it is. The answer holds until the board is unplugged.
+itself as a RAK4631 the app has to find out which it is:
+
+1. **Its bootloader** settles it, if that is a RAK3401's: nothing puts that name on a RAK4631 by itself. An nRF52 board
+   gives the same USB serial number in its bootloader and in firmware, so the app remembers, on the phone, what each
+   board's bootloader called itself, and knows the board again whatever firmware it runs.
+2. **You** are asked, once for each board; the answer is remembered the same way. Meanwhile the app asks the firmware
+   on it, since Meshtastic's does know that it was built for a RAK3401.
+3. **When flashing**, the board restarts into its bootloader. If that contradicts the answer, the app stops before
+   anything is sent.
 
 **Bootloader or firmware?** An nRF52 board showing a drive is in its bootloader. Otherwise the name decides,
 where it is known to belong to only one of the two, and then the id, where that is reliable. The Seeed Wio
@@ -174,12 +183,42 @@ Either way the extra files are placed from the partition table inside the firmwa
 the app. A helper built for another chip, a filesystem image made for another partition size, anything that does
 not fit or overlaps, and a helper chosen as the main file (on its own it would replace the firmware) are refused.
 
+## Going online
+
+Android has no question for internet access: an app declares it at installation, or can never have it. So the app has a
+question of its own. It is offline until you say yes, everything that goes online passes through one place in the code
+that checks for that (`app/.../online/Web.kt`), and the switch is at the bottom of the main screen.
+
+It talks to these servers, over https only, and only while you use the feature:
+
+| Server | For |
+| --- | --- |
+| `api.github.com`, `github.com` and where that sends downloads | the release lists and files of MeshCore, Meshtastic, ZephCore and OTAFIX |
+| `observer-fw.gessaman.com` | the observer project's own list and files |
+| `tile.openstreetmap.org` | the map's pictures: the squares in view, two at a time |
+| `nominatim.openstreetmap.org` | looking up a place by name, when you ask for it |
+
+What they learn is what any website learns: the phone's internet address, its language, that this app is asking, and
+which file or part of the map. Nothing about you, your boards or your nodes is sent.
+
+**Downloading firmware.** Only releases their publishers call stable are offered; Meshtastic's newest is often a test
+release, and is passed over. Which file is for which board is worked out from the file names, in `FirmwareFeed.kt`: for
+an ESP32 board the full image, for an nRF52 one the update package, for a Pico the `.uf2`. A build for a special purpose
+is listed under its own name. Files from GitHub are checked against the SHA-256 it gives for them. A Meshtastic release
+zip stays on the server: the app reads its table of contents and fetches only the files for your board, some 6 MB of
+170. What was downloaded stays on the phone for a while, so firmware fetched at home can be flashed where there is no
+signal. After that it is a file like any other, with the same checks and the same question before flashing.
+
+**The map** is OpenStreetMap's. The pin stays in the middle and the map moves under it, which is more exact than a
+fingertip. Coordinates can also be pasted into the search box, in the forms map apps give them. The place is only put in
+the form, to five decimals (about a metre); it reaches the node when you write the changes.
+
 ## Staying alive during a flash
 
 A flash belongs to the app, not to a screen. While one runs, a foreground service keeps Android from freezing the
 app and a wake lock keeps the processor on, so the screen can be turned off and other apps used. Turning the
 phone, pressing back, or swiping the app away does not stop it. Three of the app's permissions are for that; Android
-grants them without asking, and none gives access to anything of yours. The fourth, notifications, is only for saying
+grants them without asking, and none gives access to anything of yours. Another, notifications, is only for saying
 that a flash has ended. From Android 13 on it stays off unless you tap *Notify me* during a flash.
 
 Android closes an app that was swiped away as soon as its service ends, which is the moment the flash does. So if
@@ -212,7 +251,18 @@ wifi.ssid`) that only an observer can answer, and then adds its settings to the 
 code, up to six brokers, and what to report. The brokers offered are the ones that node's own firmware lists. An
 address or login is only asked for when the chosen broker needs one. The Wi-Fi password, broker passwords and tokens
 are never read from the node; you can only type new ones. A card at the top says whether Wi-Fi is joined and which
-brokers are taking its reports, in the node's own words.
+brokers are taking its reports, in the node's own words. On a repeater or room server that is not an observer, the end
+of the form says so and leads to the firmware that makes it one. That firmware lays out the board's storage in its own
+way, so a board that ran something else can lose its settings and key.
+
+**Power.** MeshCore itself has two power settings: sleep between packets, and the GPS timer. The PowerSaving builds
+(EasySkyMesh, [IoTThinks/MeshCore](https://github.com/IoTThinks/MeshCore)) add sleep for the receiver, control of the
+extra receive amplifier some boards have, a battery voltage below which the node stops repeating, and a timed restart.
+Each shows if the node has it, with what the node says about how it is working out: "asleep 73% of the time: listens 34
+ms, sleeps 96 ms". Older firmware can answer a question about a setting it does not have with something else (`get
+radio.rxps` with the frequency), so an answer is only believed if it has the right form. Setting the GPS timer also
+switches the GPS on, so it is only sent when the GPS is to be on. ESP32 boards put their USB port to sleep with the
+rest a few minutes after starting; the app says so when you turn sleep on.
 
 **Path hash size.** MeshCore's default is a 1-byte path hash, the ID a node writes into packet paths. There are
 only 256 of those, so in a busy area several repeaters share one and cannot be told apart. When a node is found on
@@ -221,13 +271,22 @@ packets either way. The trade-offs MeshCore documents: a shorter longest flood p
 firmware 1.13.0 and older drops packets with longer hashes.
 
 **Identity key.** A node's private key is its identity, and its public key follows from it. The app can give the
-node a new random key, set one you enter (128 hex characters, MeshCore's own format), or show the key so it can be
+node a new random key, find one whose public key starts as you like, set one you enter (128 hex characters, MeshCore's own format), or show the key so it can be
 backed up. A new key is generated the way the firmware generates one. The node checks any key itself and keeps its
 old one if it refuses. The private key is never written to the log or to a saved file, and reading the settings
 never asks for it.
 
-The regional radio presets are a snapshot of MeshCore's community list. The app has no network access and cannot
-refresh them; check a preset against your local mesh.
+**A key that starts as you like** is found by trying: one key in 16 starts with a given character, one in 16 million
+with a given six. Keys are written in hex, so only 0-9 and A-F can be had, and MeshCore refuses keys starting `00` or
+`FF`. Working out each public key by itself would allow some thousands a second. Instead each of the phone's processor
+cores starts at a random private key and goes up in steps of 8, which adds one fixed point to the public key each time;
+points either side of a middle one share most of the work, and the one costly step, a division, is done once for 513
+keys. That gives millions a second (`core/.../ed25519/KeyWalk.kt`). What is found is worked out again from the private
+key alone before it is offered, and half of the private key, the part that signatures are mixed with, is fresh random
+bytes. Such a key is as strong as any other. The search works without a node on the cable too, for a companion.
+
+The regional radio presets are a snapshot of MeshCore's community list. The app does not refresh them; check a preset
+against your local mesh.
 
 ## Identifying a board
 
@@ -301,7 +360,14 @@ some phones.
 
 ## What has run on real boards
 
-On the owner's phone, with versions 0.6 to 0.9 (December 2026):
+On the owner's phone, in December 2026. With version 2.0:
+
+- **RAK3401** with its own bootloader, running firmware that called it a RAK4631: erased, and flashed with an EasySkyMesh
+  repeater.
+- **Heltec V4** (the chip's own USB): three full erases and flashes, MeshCore's Bluetooth and USB companions and a
+  three-file Meshtastic 2.7.26 install from the release zip. Writing ran at about 140 KB a second.
+
+With versions 0.6 to 0.9:
 
 - **RAK4631:** four runs of erase-then-flash (MeshCore companion, repeater, room server, and a custom repeater
   build). Each time the board came back in its bootloader about 18 seconds after the erase program was accepted.
@@ -313,13 +379,13 @@ On the owner's phone, with versions 0.6 to 0.9 (December 2026):
 - **Seeed Wio Tracker L1 Pro:** companion `.uf2` and repeater package, erased and flashed.
 - **Heltec V3** (CP2102), by a tester with version 1.0: flashed, and set up in node settings.
 
-**Version 2.0 has not been run on a real board yet.** Its flashing engines are the ones above, with the additions
-listed here, which have only been run on [simulated boards](BUILDING.md#simulated-boards): entering the bootloader
-of boards whose firmware runs the USB port, the checks before an app-only update, resending damaged blocks and the
-second go at a lower speed, sending each block to Android in one piece (about three times faster in the simulator;
-how much on a phone is not known), and asking companion and Meshtastic firmware what it is. Setting up an observer
-has only been tried on a simulated one, written from its firmware's source, though real observer files are read
-correctly. Copying to a Pico's drive, and asking a Pico to show it, have never been tried with a real Pico.
+**Only run on [simulated boards](BUILDING.md#simulated-boards) so far:** entering the bootloader of boards whose
+firmware runs the USB port, app-only updates and the checks before them, resending damaged blocks and the second go at a
+lower speed, and asking companion and Meshtastic firmware what it is. Also everything new in 2.1: the power settings and
+setting up an observer were tried on simulated nodes written from their firmware's source, and keys found by the search
+were checked with an independent Ed25519 implementation, but not yet given to a real node. Downloads were made from the
+real servers, flashed to simulated boards, and compared with copies fetched separately. Copying to a Pico's drive, and
+asking a Pico to show it, have never been tried with a real Pico.
 
 If a flash or the erase stops part-way, both kinds of chip stay recoverable over USB: the ESP32's ROM bootloader
 cannot be overwritten, and flashing firmware never touches the nRF52's. A bootloader update that goes wrong can
