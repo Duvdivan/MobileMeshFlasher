@@ -1,0 +1,574 @@
+"""Simulated radio boards for boardsim: what is on the far end of the virtual cable.
+
+Each board behaves as the real one does where it matters to a flasher: how it is reset, how it leaves and
+rejoins USB, what its bootloader accepts, and what ends up in its flash, which a test can then compare with
+the file that was flashed. Written from Espressif's serial protocol documentation, Adafruit's nRF52
+bootloader source and MeshCore's firmware source.
+"""
+import hashlib
+import pathlib
+import struct
+import threading
+import time
+import zlib
+
+from usbip import CdcSerial, Ch340Serial, Cp210xSerial, _endpoint, _interface
+
+ERASE_PROGRAM = pathlib.Path(__file__).parents[2] / "core/src/main/resources/nrf52_erase_page.bin"
+
+
+def later(seconds, work):
+    t = threading.Timer(seconds, work)
+    t.daemon = True
+    t.start()
+    return t
+
+
+# ---- firmware: what answers on the serial port while a board is running --------------------------------
+
+class Firmware:
+    """Firmware that prints nothing and ignores what it is sent."""
+    needs_dtr = False
+
+    def start(self, say):
+        self.say = say
+
+    def heard(self, data):
+        pass
+
+
+class MeshCoreNode(Firmware):
+    """The text command line of a MeshCore repeater, room server or sensor (examples/simple_repeater/main.cpp)."""
+
+    def __init__(self, role="repeater", board="Heltec V3", version="v1.14.1 (Build: 01-Dec-2026)", name="Sim Repeater", boot=1.0, chatter=False):
+        self.role, self.board, self.version, self.boot, self.chatter = role, board, version, boot, chatter
+        self.settings = {
+            "name": name, "lat": "0.0", "lon": "0.0", "owner.info": "", "radio": "910.5250244,62.5,7,5", "tx": "22",
+            "radio.rxgain": "on", "guest.password": "", "repeat": "on", "path.hash.mode": "0", "loop.detect": "off",
+            "txdelay": "0.5", "direct.txdelay": "0.3", "rxdelay": "0.0", "af": "1.0", "int.thresh": "0.0", "cad": "off",
+            "agc.reset.interval": "0", "multi.acks": "0", "flood.max": "64", "flood.max.advert": "8", "flood.max.unscoped": "64",
+            "flood.advert.interval": "47", "advert.interval": "0", "advert.loc": "prefs"}
+        self.fixed = {"role": role, "public.key": "A1" * 32}
+        self.password = "password"
+        self.powersaving = "off"
+        self.private_key = "70" * 64
+        self.line = ""
+        self.commands = []
+        self.restart = lambda: None
+
+    def start(self, say):
+        super().start(say)
+        self.awake = time.time() + self.boot
+        self.line = ""
+        later(self.boot, lambda: say(f"Repeater ID: {self.fixed['public.key']}\r\n".encode()))
+
+    def heard(self, data):
+        if time.time() < self.awake:
+            return
+        out = b""
+        for c in data.decode("utf-8", "replace"):
+            if c != "\n":
+                self.line += c; out += c.encode()
+            if c == "\r":
+                command, self.line = self.line[:-1], ""
+                self.commands.append(command)
+                reply = self.answer(command)
+                if self.chatter:
+                    out += b"\n12:00:01 - 24/12/2026 U: RX, len=54 (type=4, route=F, payload_len=40)\r"
+                out += b"\n" + (f"  -> {reply}\r\n".encode() if reply else b"")
+        self.say(out)
+
+    def answer(self, c):
+        word, _, rest = c.partition(" ")
+        if c == "ver": return self.version
+        if c == "board": return self.board
+        if c == "clock": return "12:00 - 27/12/2026 UTC"
+        if c == "advert": return "OK - Advert sent"
+        if c == "neighbors": return "AABBCCDD:120:44\n11223344:300:-12"
+        if c == "reboot": later(0.2, self.restart); return ""
+        if word == "time": return "OK - clock set: 12:00 - 27/12/2026 UTC"
+        if word == "password": self.password = rest; return "password now: " + rest
+        if c == "powersaving": return self.powersaving
+        if word == "powersaving": self.powersaving = rest; return "on - After 2 minutes" if rest == "on" else "off"
+        if c == "get prv.key": return "> " + self.private_key
+        if word == "get":
+            v = self.fixed.get(rest, self.settings.get(rest))
+            return f"> {v}" if v is not None else f"unknown config: {rest}"
+        if word == "set":
+            key, space, value = rest.partition(" ")
+            if not space and key != "ro.password": return f"unknown config: {key}"       # the firmware compares "key ", space included
+            if key == "prv.key":
+                if len(value) != 128 or value.startswith("00"): return "Error, bad key"
+                self.private_key = value; self.fixed["public.key"] = hashlib.sha256(value.encode()).hexdigest().upper()
+                return "OK, reboot to apply! New pubkey: " + self.fixed["public.key"]
+            if key not in self.settings: return f"unknown config: {key}"
+            if key == "flood.advert.interval" and value not in ("0",) and not 3 <= float(value) <= 168: return "Error: interval range is 3-168 hours"
+            self.settings[key] = value
+            return "OK - reboot to apply" if key == "radio" else "OK"
+        return "Unknown command"
+
+
+class ObserverNode(MeshCoreNode):
+    """Observer firmware: a repeater that also reports to MQTT brokers over Wi-Fi (agessaman/MeshCore, src/helpers/CommonCLI_Observer.cpp).
+
+    [network] is the name and password of the Wi-Fi around it. It joins two seconds after a start, if it has been told both.
+    """
+    BROKERS = "analyzer-us analyzer-eu nz-analyzer meshmapper meshrank waev meshomatic cascadiamesh tennmesh inwmesh bostonmesh corecomms meshtexas custom none".split()
+
+    def __init__(self, network=("Barn", "correct horse"), **more):
+        super().__init__(**{"version": "v1.19.0.3 (Build: 20-Dec-2026)", **more})
+        self.network = network
+        self.own = {"wifi.ssid": "", "wifi.pwd": "", "mqtt.iata": "", "mqtt.rx": "on", "mqtt.tx": "advert", "mqtt.owner": "", "mqtt.email": "", "timezone": ""}
+        for i in range(1, 7):
+            self.own |= {f"mqtt{i}.preset": {1: "analyzer-us", 2: "analyzer-eu"}.get(i, "none"), f"mqtt{i}.server": "", f"mqtt{i}.port": "0", f"mqtt{i}.username": "", f"mqtt{i}.password": "", f"mqtt{i}.token": ""}
+        self.at_start = dict(self.own)
+
+    def start(self, say):
+        super().start(say); self.at_start = dict(self.own)
+
+    def online(self): return time.time() > self.awake + 2 and (self.at_start["wifi.ssid"], self.at_start["wifi.pwd"]) == self.network
+
+    def answer(self, c):
+        reply = self._own(c)
+        return super().answer(c) if reply is None else reply
+
+    def _own(self, c):
+        o = self.own
+        if c.startswith("get mqtt.presets"):
+            names, used, page, i = self.BROKERS, 0, [], int(c[16:].strip() or 0)
+            while i < len(names) and used + len(names[i]) + 1 < 160 - 18 - 80: page.append(names[i]); used += len(names[i]) + 1; i += 1       # shorter pages than the firmware's, so that there are several
+            return ",".join(page) + (f"... next:{i}" if i < len(names) else "")
+        if c == "get link.status": return "> wifi: connected, IP: 192.168.1.23, RSSI: -57 dBm, uptime: 12s" if self.online() else "> wifi: disconnected"
+        if c == "get mqtt.status":
+            def state(i): return "wait" if o[f"mqtt{i}.preset"] != "meshrank" and not o["mqtt.iata"] else "inactive" if i > 3 else "ok" if self.online() else "disc"
+            return "> msgs: on" + "".join(f", {i}: {o[f'mqtt{i}.preset']} ({state(i)})" for i in range(1, 7) if o[f"mqtt{i}.preset"] != "none") + ", q:0"
+        word, _, rest = c.partition(" ")
+        if word == "get" and rest in o: return "> " + (o[rest] or ("(not set)" if rest in ("mqtt.owner", "mqtt.email") or rest.endswith(".token") else ""))
+        key, space, value = rest.partition(" ")
+        if word != "set" or not space or key not in o: return None
+        if key.endswith(".preset"):
+            if value not in self.BROKERS: return "Error: unknown preset. Use 'get mqtt.presets'"
+            taken = [i for i in range(1, 7) if f"mqtt{i}.preset" != key and o[f"mqtt{i}.preset"] == value]
+            if taken and value not in ("none", "custom"): return f"Error: preset '{value}' is already assigned to slot {taken[0]}"
+        if key == "mqtt.iata" and value and not (len(value) == 3 and value.isalnum()): return "Error: IATA code must be exactly 3 letters/digits (e.g. DEN)"
+        o[key] = value
+        return f"OK - slot {key[4]} preset: {value}" + (" (slot inactive on this hardware)" if int(key[4]) > 3 and value != "none" else "") if key.endswith(".preset") else "OK"
+
+
+class MeshCoreCompanion(Firmware):
+    """USB companion firmware: binary frames, no text command line (examples/companion_radio/MyMesh.cpp)."""
+
+    def __init__(self, board="Heltec V3", version="v1.14.1"):
+        self.board, self.version, self.buffer, self.frames = board, version, bytearray(), []
+
+    def heard(self, data):
+        self.buffer += data
+        while True:
+            at = self.buffer.find(b"<")
+            if at < 0: self.buffer.clear(); return
+            del self.buffer[:at]
+            if len(self.buffer) < 3: return
+            size = self.buffer[1] | self.buffer[2] << 8
+            if size == 0: del self.buffer[:3]; continue
+            if len(self.buffer) < 3 + size: return
+            frame = bytes(self.buffer[3:3 + size]); del self.buffer[:3 + size]
+            self.frames.append(frame)
+            if frame[0] == 22 and len(frame) >= 2:
+                reply = bytes([13, 14, 50, 8]) + bytes(4) + b"01-Dec-2026".ljust(12, b"\0") + self.board.encode().ljust(40, b"\0") + self.version.encode().ljust(20, b"\0") + bytes([0, 0])
+                self.say(b">" + struct.pack("<H", len(reply)) + reply)
+
+
+class MeshtasticNode(Firmware):
+    """Answers a Meshtastic app's first request with replies recorded from Meshtastic's own library."""
+
+    def __init__(self, reply=None):
+        golden = pathlib.Path(__file__).parents[2] / "core/src/test/resources/golden/meshtastic_reply_new.bin"
+        self.reply = reply or golden.read_bytes()
+        self.got = b""
+
+    def heard(self, data):
+        self.got += data
+        if b"\x94\xc3" in data and b"\x18" in data:
+            self.say(b"INFO  | 12:00:01 5 [SerialConsole] hello\r\n" + self.reply)
+
+
+# ---- ESP32 ----------------------------------------------------------------------------------------------
+
+CHIPS = {  # image chip id, SPI base, USR, USR2, MISO_DLEN, W0, words in a compressed-write start, identification word
+    "ESP32": (0, 0x3FF42000, 0x1C, 0x24, 0x2C, 0x80, 4, 0x00F01D83),
+    "ESP32-S3": (9, 0x60002000, 0x18, 0x20, 0x28, 0x58, 5, 0x9),
+    "ESP32-C3": (5, 0x60002000, 0x18, 0x20, 0x28, 0x58, 5, 0x1B31506F),
+    "ESP32-C6": (13, 0x60003000, 0x18, 0x20, 0x28, 0x58, 5, 0x2CE0806F),
+}
+
+
+def slip(data):
+    return b"\xc0" + data.replace(b"\xdb", b"\xdb\xdd").replace(b"\xc0", b"\xdb\xdc") + b"\xc0"
+
+
+class SlipReader:
+    def __init__(self): self.buffer, self.inside = bytearray(), False
+
+    def frames(self, data):
+        out = []
+        for b in data:
+            if b == 0xC0:
+                if self.inside and self.buffer:
+                    out.append(bytes(self.buffer).replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")); self.inside = False
+                else:
+                    self.inside = True
+                self.buffer.clear()
+            elif self.inside:
+                self.buffer.append(b)
+        return out
+
+
+class EspBoard:
+    """An ESP32-family board: a ROM bootloader, flash, and whatever firmware the test says it runs.
+
+    [link] is "native" (the chip's own USB port), "cp210x", "ch340", or "firmware": a port the firmware runs
+    itself and names [usb_name], which is gone while the bootloader runs. [auto_reset] False is a board whose
+    reset lines are not wired, so it only enters its bootloader by hand (press_boot).
+    """
+    STAY = 0x6000812C                       # the register whose lowest bit keeps an S3 in its bootloader
+
+    def __init__(self, bus, chip="ESP32-S3", flash_mb=16, link="native", firmware=None, auto_reset=True, erase_seconds_per_mb=0.02, boot_seconds=0.15, usb_name="BQ Station G2"):
+        self.usb_name = usb_name
+        self.baud = 0
+        self.bus, self.chip, self.link, self.auto_reset = bus, chip, link, auto_reset
+        self.info = CHIPS[chip]
+        self.flash = bytearray(b"\x55" * (flash_mb << 20))
+        self.flash_mb = flash_mb
+        self.firmware = firmware or Firmware()
+        self.firmware.restart = self.start_firmware
+        self.erase_pace, self.boot_seconds = erase_seconds_per_mb, boot_seconds
+        self.mode = "off"
+        self.device = None
+        self.log = []
+        self.fail_at_block = None            # unplug the cable at this block of the next write
+        self.corrupt = False                 # the last byte of a write does not hold
+        self.noisy_above, self.noise_every = None, 1      # above this speed, one block in so many arrives garbled
+        self.arrived = self.damaged = 0
+        self.regs = {}
+        self.boot_flag = False
+        self.held = False
+        self.resets = 0
+        self.sent = 0
+
+    # -- the cable --
+    def plug(self):
+        chip_port = lambda: CdcSerial(self, 0x303A, 0x1001, "Espressif", "USB JTAG/serial debug unit", "F0:F5:BD:00:00:01", jtag=True)
+        own_port = lambda: chip_port() if self.mode == "rom" else CdcSerial(self, 0x303A, 0x1001, "Espressif Systems", self.usb_name)
+        make = {"native": chip_port, "cp210x": lambda: Cp210xSerial(self), "ch340": lambda: Ch340Serial(self), "firmware": own_port}[self.link]
+        if self.mode != "rom":
+            self.start_firmware()
+        self.baud = 0
+        self.bus.plug(make())
+        return self
+
+    def _replug(self, mode):
+        """Leaves USB and comes back as something else, as a board does whose firmware runs the port."""
+        self.device.unplug()
+        self.mode = mode
+        self.slip, self.inflate = SlipReader(), None
+        later(0.7, self.plug)
+
+    def attach(self, device): self.device = device
+    def unplug(self): self.device.unplug()
+    def unplugged(self): self.log.append("unplugged")
+    def speed(self, baud):
+        self.log.append(f"baud {baud}"); self.baud = baud
+        if baud == 1200 and self.link == "firmware" and self.mode == "firmware":        # Arduino's USBCDC::_onLineCoding
+            self.log.append("asked for the bootloader"); self.regs[self.STAY] = 1
+            self._replug("rom")
+
+    def say(self, data):
+        if self.link == "firmware" and self.mode == "firmware" and not (self.device and self.device.dtr): return   # tud_cdc_n_connected
+        if self.device: self.device.write(data)
+
+    def lines(self, dtr, rts):
+        if not self.auto_reset or (self.link == "firmware" and self.mode == "firmware"): return
+        if self.link in ("native", "firmware"):                                       # TRM, "USB Serial/JTAG: resetting the chip"
+            if not dtr and not rts: self.boot_flag = False
+            elif dtr and not rts: self.boot_flag = True
+            elif rts and not dtr: self._reset(self.boot_flag)
+        else:                                                           # the usual two-transistor circuit
+            if rts and not dtr:
+                self.held = True
+            elif self.held and not (rts and not dtr):
+                self.held = False
+                later(0.004, lambda: self._reset(self.device.dtr and not self.device.rts))
+
+    def press_boot(self):
+        """Hold BOOT, tap RESET."""
+        self._reset(True)
+
+    def press_reset(self):
+        self._reset(False)
+
+    def _reset(self, download):
+        self.resets += 1
+        if self.regs.get(self.STAY, 0) & 1 and not download:
+            self.log.append("reset, but told to stay in the bootloader"); download = True
+        if self.link == "firmware" and not download:
+            self.log.append("reset into firmware"); self._replug("off"); return
+        self.log.append("reset into " + ("bootloader" if download else "firmware"))
+        if download:
+            self.mode = "rom"; self.slip = SlipReader(); self.inflate = None
+            self.say(b"ESP-ROM:esp32s3-20210327\r\nwaiting for download\r\n")
+        else:
+            self.start_firmware()
+
+    def start_firmware(self):
+        self.mode = "firmware"
+        self.firmware.start(self.say)
+
+    def received(self, data):
+        if self.mode == "firmware":
+            self.firmware.heard(data)
+        elif self.mode == "rom":
+            for frame in self.slip.frames(data): self._command(frame)
+
+    def install(self, image, slot_note=None):
+        """Puts a full image in flash, as if flashed before. [slot_note] is which firmware slot (1 or 2) it last started."""
+        self.flash[0:len(image)] = image
+        if slot_note:
+            seal = zlib.crc32(struct.pack("<I", slot_note), 0xFFFFFFFF) & 0xFFFFFFFF
+            self.flash[0xF000:0xF020] = struct.pack("<I", slot_note) + b"\xff" * 24 + struct.pack("<I", seal)
+        return self
+
+    # -- the ROM --
+    def _reply(self, op, value=0, body=b"", error=0):
+        data = body + bytes([1 if error else 0, error, 0, 0])
+        self.say(slip(struct.pack("<BBHI", 1, op, len(data), value) + data))
+
+    def _command(self, p):
+        if len(p) < 8 or p[0] != 0: return
+        op, size, check = struct.unpack("<xBHI", p[:8]); data = p[8:]
+        if len(data) != size: self.log.append(f"bad length in 0x{op:02X}"); return
+        chip_id, spi, usr, usr2, dlen, w0, words, magic = self.info
+        if op == 0x08:
+            for _ in range(8): self._reply(op, 0x20120707)
+        elif op == 0x14:
+            if self.chip == "ESP32": self._reply(op, error=0xFF)
+            else: self._reply(op, body=struct.pack("<III", 0, 0, 0) + struct.pack("<II", chip_id, 0))
+        elif op == 0x0A:
+            at = struct.unpack("<I", data)[0]
+            self._reply(op, magic if at == 0x40001000 else self.regs.get(at, 0))
+        elif op == 0x09:
+            at, value, mask, _ = struct.unpack("<IIII", data)
+            self.regs[at] = self.regs.get(at, 0) & ~mask & 0xFFFFFFFF | value & mask
+            if at == spi and value & 1 << 18:
+                if self.regs.get(spi + usr2, 0) & 0xFF == 0x9F:
+                    self.regs[spi + w0] = {4: 0x16, 8: 0x17, 16: 0x18, 32: 0x19}[self.flash_mb] << 16 | 0x4068
+                self.regs[at] = 0
+            self._reply(op)
+        elif op in (0x0D, 0x0B): self._reply(op)
+        elif op == 0x0F: self._reply(op)
+        elif op == 0x0E:                                                # read up to 64 bytes of flash
+            at, n = struct.unpack("<II", data[:8])
+            self._reply(op, body=bytes(self.flash[at:at + n]).ljust(64, b"\0"))
+        elif op == 0x10:
+            if len(data) != words * 4: self._reply(op, error=0x05); return
+            erase, self.blocks, block, self.at = struct.unpack("<IIII", data[:16])
+            if self.at + erase > len(self.flash) + 1024 or block != 1024: self._reply(op, error=0x05); return
+            self.flash[self.at:self.at + erase] = b"\xff" * min(erase, len(self.flash) - self.at)
+            self.end, self.next, self.inflate = self.at + erase, 0, zlib.decompressobj()
+            self.log.append(f"erase 0x{self.at:X}+0x{erase:X}")
+            time.sleep(self.erase_pace * erase / (1 << 20))
+            self._reply(op)
+        elif op == 0x11:
+            n, seq = struct.unpack("<II", data[:8]); block = data[16:]
+            total = 0xEF
+            for b in block: total ^= b
+            if self.fail_at_block is not None and seq >= self.fail_at_block:
+                self.fail_at_block = None; self.log.append("cable pulled"); self.unplug(); return
+            self.arrived += 1
+            if self.noisy_above and self.baud > self.noisy_above and self.arrived % self.noise_every == 0: self.damaged += 1; self._reply(op, error=0x07); return
+            if n != len(block) or total != check or seq != self.next or self.inflate is None: self._reply(op, error=0x07); return
+            self.next += 1
+            out = self.inflate.decompress(block)
+            if self.at + len(out) > self.end: self._reply(op, error=0x06); return
+            self.flash[self.at:self.at + len(out)] = out; self.at += len(out)
+            self.sent += n
+            if self.corrupt and self.next == self.blocks: self.flash[self.at - 1] ^= 1
+            self._reply(op)
+        elif op == 0x13:
+            at, n = struct.unpack("<II", data[:8])
+            self._reply(op, body=hashlib.md5(self.flash[at:at + n]).hexdigest().encode())
+        else:
+            self._reply(op, error=0xFF)
+
+
+# ---- nRF52 ----------------------------------------------------------------------------------------------
+
+def crc16(data):
+    crc = 0xFFFF
+    for b in data:
+        crc = (crc >> 8 & 0xFF) | (crc << 8 & 0xFF00)
+        crc ^= b
+        crc ^= (crc & 0xFF) >> 4
+        crc ^= crc << 12 & 0xFFFF
+        crc ^= (crc & 0xFF) << 5 & 0xFFFF
+    return crc & 0xFFFF
+
+
+class NrfBoard:
+    """An nRF52840 board with an Adafruit-style bootloader, as a RAK4631 is.
+
+    Restarting makes a new USB device each time, as on real hardware. [ids] are the product ids for
+    firmware, the bootloader with a drive, and the bootloader with a serial port only.
+    """
+
+    def __init__(self, bus, firmware=None, app_name="WisCore RAK4631 Board", boot_name="WisBlock RAK4631", maker="RAKwireless",
+                 vid=0x239A, ids=(0x8029, 0x0029, 0x002A), app_start=0x26000, erase_seconds=4.0, restart_seconds=0.8, otafix=True, ignores_touch=False, serial="SIM0001"):
+        self.serial = serial
+        self.bus, self.app_name, self.boot_name, self.maker, self.vid, self.ids = bus, app_name, boot_name, maker, vid, ids
+        self.firmware = firmware or MeshCoreNode(board="RAK 4631", name="Sim RAK")
+        self.firmware.restart = lambda: self.restart("app")
+        self.app_start, self.erase_seconds, self.restart_seconds = app_start, erase_seconds, restart_seconds
+        self.otafix, self.ignores_touch = otafix, ignores_touch
+        self.flash = bytearray(b"\x55" * 0x100000)
+        self.app_valid, self.settings_present = True, True
+        self.mode, self.device, self.pending = "app", None, None
+        self.log, self.baud = [], 0
+        self.lost_acks = 0
+        self.reject = False                  # turn the next update down
+        self.silent_app = False              # new firmware never turns USB on
+        self.new_boot_name = None
+        self.unplug_at_packet = None
+
+    # -- the cable --
+    def plug(self, mode=None):
+        if mode: self.mode = mode
+        self.slip, self.stage, self.image, self.packets = SlipReader(), "start", bytearray(), 0
+        self.baud = 0
+        if self.mode == "app":
+            d = CdcSerial(self, self.vid, self.ids[0], self.maker, self.app_name, self.serial)
+            self.firmware.start(self.say)
+        elif self.mode == "drive":
+            d = CdcSerial(self, self.vid, self.ids[1], self.maker, self.boot_name, self.serial, drive=True)
+        else:
+            d = CdcSerial(self, self.vid, self.ids[2], self.maker, self.boot_name, self.serial)
+        self.bus.plug(d)
+        self.log.append("on USB as " + self.mode)
+        return self
+
+    def attach(self, device): self.device = device
+    def unplugged(self): self.log.append("off USB")
+
+    def unplug(self):
+        if self.pending: self.pending.cancel()
+        self.device.unplug()
+
+    def restart(self, mode, after=None):
+        self.device.unplug()
+        self.pending = later(self.restart_seconds if after is None else after, lambda: self.plug(mode))
+
+    def double_tap(self):
+        """Two quick presses of RESET."""
+        self.log.append("double tap")
+        if self.pending: self.pending.cancel()
+        if self.device and self.device.sock: self.device.unplug()
+        self.pending = later(0.8, lambda: self.plug("drive"))
+
+    def say(self, data):
+        if self.device: self.device.write(data)
+
+    def speed(self, baud): self.baud = baud
+
+    def lines(self, dtr, rts):
+        if self.mode == "app" and self.baud == 1200 and not dtr and not self.ignores_touch:
+            self.log.append("asked for the bootloader")
+            self.restart("serial")
+
+    def received(self, data):
+        if self.mode == "app":
+            self.firmware.heard(data)
+            return
+        for frame in self.slip.frames(data): self._packet(frame)
+
+    # -- the bootloader's serial update --
+    def _ack(self, seq):
+        if self.lost_acks > 0: self.lost_acks -= 1; self.log.append("lost an acknowledgement"); return
+        h0 = (seq + 1) % 8 << 3
+        self.say(slip(bytes([h0, 0, 0, -h0 & 0xFF])))
+
+    def _packet(self, frame):
+        if len(frame) < 6 or sum(frame[:4]) & 0xFF: self.log.append("bad header"); return
+        body, crc = frame[:-2], struct.unpack("<H", frame[-2:])[0]
+        if crc16(body) != crc: self.log.append("bad checksum"); return
+        seq, payload = frame[0] & 7, body[4:]
+        if getattr(self, "last_seq", None) == seq and self.last_body == body: self._ack(seq); return    # sent again
+        self.last_seq, self.last_body = seq, body
+        kind = struct.unpack("<I", payload[:4])[0]
+        if kind == 3:
+            self.update, soft, boot, app = struct.unpack("<IIII", payload[4:20])
+            self.size = boot if self.update == 2 else app
+            self.log.append(f"update mode {self.update}, {self.size} bytes"); self.image.clear(); self.packets = 0
+        elif kind == 1:
+            self.init = payload[4:-2]
+        elif kind == 4:
+            self.packets += 1
+            if self.unplug_at_packet == self.packets: self.unplug_at_packet = None; self.log.append("cable pulled"); self._ack(seq); self.device.unplug(); return
+            self.image += payload[4:]
+        elif kind == 5:
+            self._ack(seq); later(0.05, self._finish); return
+        self._ack(seq)
+
+    def _finish(self):
+        image, init = bytes(self.image), self.init
+        good = len(image) == self.size and struct.unpack("<H", init[:2])[0] == 0x52 and crc16(image) == struct.unpack("<H", init[-2:])[0]
+        if not good or self.reject:
+            self.log.append("update refused"); self.reject = False
+            return
+        if self.update == 2:
+            self.flash[0xF4000:0xF4000 + len(image)] = image
+            self.app_valid = False; self.log.append("new bootloader installed")
+            if self.new_boot_name: self.boot_name = self.new_boot_name
+            self.device.unplug()
+            if not self.otafix: self.pending = later(2, lambda: self.plug("drive"))
+            return
+        self.flash[self.app_start:self.app_start + len(image)] = image
+        page = ERASE_PROGRAM.read_bytes()
+        if image == page + page:
+            self.log.append("erase program ran"); self.settings_present = self.app_valid = False
+            self.flash[self.app_start:0xF4000] = b"\xff" * (0xF4000 - self.app_start)
+            self.restart("serial", self.erase_seconds)
+            return
+        self.app_valid = True; self.log.append("new firmware installed")
+        if self.silent_app: self.device.unplug(); return
+        self.restart("app", 1.5)
+
+
+class PicoBootRom(CdcSerial):
+    """What a Pico's boot ROM shows: a drive, and Raspberry Pi's own interface."""
+    device_class = (0, 0, 0)
+
+    def interfaces(self):
+        return _interface(0, 2, 8, 6, 0x50) + _endpoint(0x81, 2) + _endpoint(0x02, 2) + _interface(1, 2, 0xFF) + _endpoint(0x03, 2) + _endpoint(0x84, 2), 2
+
+
+class PicoBoard:
+    """A Raspberry Pi Pico with firmware built on the arduino-pico core, which restarts into the boot ROM on a 1200-baud request (its SerialUSB.cpp)."""
+
+    def __init__(self, bus):
+        self.bus, self.log, self.device, self.baud = bus, [], None, 0
+
+    def plug(self, mode="app"):
+        self.mode, self.baud = mode, 0
+        self.bus.plug(CdcSerial(self, 0x2E8A, 0x000A, "Raspberry Pi", "Pico", "SIMPICO") if mode == "app" else PicoBootRom(self, 0x2E8A, 0x0003, "Raspberry Pi", "RP2 Boot", "SIMPICO"))
+        self.log.append("on USB as " + mode)
+        return self
+
+    def attach(self, device): self.device = device
+    def unplugged(self): self.log.append("off USB")
+    def unplug(self): self.device.unplug()
+    def received(self, data): pass
+
+    def speed(self, baud): self.baud = baud; self._maybe_restart(self.device.dtr)
+    def lines(self, dtr, rts): self._maybe_restart(dtr)
+
+    def _maybe_restart(self, dtr):
+        if self.mode == "app" and self.baud == 1200 and not dtr:
+            self.log.append("asked for the bootloader"); self.device.unplug(); later(0.8, lambda: self.plug("boot"))

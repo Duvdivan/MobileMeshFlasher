@@ -1,0 +1,263 @@
+"""Node settings, the console, the identification guide, release zips, and leaving the app part-way.
+
+usage: python test_screens.py <folder of real firmware files> [name of one test]
+"""
+import json
+import os
+import re
+import tempfile
+import time
+import zipfile
+
+import flows as f
+import phone as p
+from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard
+from harness import check, run
+
+
+def node(t, **more):
+    n = MeshCoreNode(board="Heltec V3", **more)
+    return n, EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug()
+
+
+def connect(t, keep=True):
+    t.watch.until("STEP 1"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("uses a 1-byte path hash|Review|Load a file", 40)
+    if keep and p.find("Keep 1 byte"): p.tap("^Keep 1 byte$"); time.sleep(0.3)
+
+
+def retype(field, text):
+    """Replaces what is in a field."""
+    p.press(field, scroll=True); time.sleep(0.3)
+    for _ in range(2): p.adb("shell", "input keyevent --longpress 123; input keyevent " + " ".join(["67"] * 34))
+    if text: p.adb("shell", "input text " + text.replace(" ", "%s")); time.sleep(0.3)
+    p.adb("shell", "input keyevent 111"); time.sleep(0.3)
+
+
+# ---- node settings ----
+
+def settings_are_read_changed_and_read_back(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t)
+    text = p.words(); check("Sim Repeater" in text and "v1.14.1" in text and "Heltec V3" in text, "the node is described")
+    retype("name", "Hilltop 1"); p.wait_for("Review 1 change")
+    p.tap("Review 1 change", scroll=False); text = p.wait_for("Write to the node"); check("was Sim Repeater" in text and "Hilltop 1" in text, "old and new are shown"); check("Not needed" in text, "no restart needed")
+    p.press("write"); t.watch.until("Written and read back", 20)
+    check(n.settings["name"] == "Hilltop 1", "the node has the new name"); check([c for c in n.commands if c.startswith("set ")] == ["set name Hilltop 1"], "and nothing else was written")
+    check("get prv.key" not in n.commands, "its private key was never asked for")
+
+
+def a_radio_preset_and_a_restart(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t)
+    p.tap("Choose a regional preset"); p.wait_for("Radio presets"); p.press("search"); p.adb("shell", "input text EU/UK"); time.sleep(0.5); p.tap(r"^EU/UK \(Narrow\)$", scroll=False)
+    text = p.wait_for("Review 1 change"); p.tap("Review 1 change", scroll=False); text = p.wait_for("Write to the node")
+    check("869.618,62.5,8,8" in text and "needs it" in text, "the radio change is spelled out, restart included")
+    p.press("write"); t.watch.until("Restarted and read back", 40); check(n.settings["radio"] == "869.618,62.5,8,8" and "reboot" in n.commands, "written, restarted")
+
+
+def the_path_hash_is_advised_and_changed_with_one_tap(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t, keep=False)
+    text = p.wait_for("uses a 1-byte path hash"); check("does not limit what the node passes on" in text, "it explains that nothing is lost")
+    p.tap("^Use 2 bytes$"); t.watch.until("Written and read back", 20); check(n.settings["path.hash.mode"] == "1", "changed"); check("1-byte path hash" not in p.words(), "and not asked again")
+
+
+def a_refused_setting_stays_in_the_form(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t)
+    real = n.answer; n.answer = lambda c: "Error, name too odd" if c.startswith("set name") else real(c)
+    retype("name", "Odd"); p.tap("Review 1 change", scroll=False); p.press("write")
+    text = t.watch.until("Some settings were refused", 20); check("name too odd" in text, "the node's reason is shown"); p.tap("^OK$"); check("Review 1 change" in p.words(), "what was typed is still there")
+
+
+def turning_the_phone_keeps_what_was_typed(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); retype("name", "Half typed")
+    for turned in (1, 0):
+        p.adb("shell", f"settings put system accelerometer_rotation 0; settings put system user_rotation {turned}"); time.sleep(1.5)
+        text = p.wait_for("Half typed", 25); check("Review 1 change" in text, "what was typed is still there, and still one change")
+    p.back(); p.wait_for("Leave without writing"); p.tap("^Stay$")
+
+
+def a_board_pulled_out_is_noticed(t):
+    n, b = node(t); t.watch.until("ESP32 board"); connect(t); retype("name", "Half typed"); b.unplug(); text = p.wait_for("The board was unplugged", 8)
+    check("What you typed is kept" in text, "what was typed is safe"); f.replug(t.watch, b.plug); p.press("connect"); t.watch.until("Review 1 change", 40); check("Half typed" in p.words(), "and still there once the same node is back")
+    p.tap("Read the settings again", scroll=False); t.watch.until("Connected|Sim Repeater", 20); time.sleep(2); check("Review 1 change" in p.words(), "reading again keeps it too")
+
+
+def other_firmware_is_named(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreCompanion("Heltec V3", "v1.19.0")).plug(); t.watch.until("ESP32 board")
+    p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("companion firmware", 40); check("Heltec V3, v1.19.0" in text and "MeshCore app" in text, "a companion is recognised, and where to set it up")
+    b.unplug(); time.sleep(1); f.replug(t.watch, EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshtasticNode()).plug)
+    p.press("connect", scroll=True); text = t.watch.until("running Meshtastic", 40); check("Meshtastic app" in text, "so is Meshtastic")
+
+
+def a_board_that_only_talks_when_asked_to(t):
+    """Station G2 and others stay silent until the phone raises DTR."""
+    EspBoard(t.bus, "ESP32-S3", 16, "firmware", MeshCoreNode(board="Station G2", name="Tower")).plug(); t.watch.until("Station G2"); connect(t); check("Tower" in p.words(), "its settings are read")
+
+
+def an_nrf52_node(t):
+    n = MeshCoreNode(board="RAK 4631", name="Ridge"); NrfBoard(t.bus, n).plug(); t.watch.until("RAK4631 or RAK3401"); p.tap("^RAK4631$", scroll=False); connect(t); check("Ridge" in p.words(), "its settings are read")
+
+
+def an_observer_is_set_up(t):
+    n = ObserverNode(name="Barn roof"); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); connect(t)
+    check("Not on Wi-Fi" in p.words() and "has not been given a Wi-Fi network" in p.words(), "it says that nothing gets out yet, and why"); check(not [c for c in n.commands if "pwd" in c or "password" in c.replace("guest.password", "").replace("ro.password", "") or "token" in c], "no secret was asked for")
+    retype("wifi.ssid", "Barn"); retype("wifi.pwd", "correct horse"); retype("mqtt.iata", "den"); p.press("mqtt3.preset", scroll=True); time.sleep(0.5); p.tap("^meshmapper$")
+    p.tap("Save to a file") if p.find("Save to a file") else (p.top(), p.tap("Save to a file")); text = p.wait_for("Include the passwords"); check("Wi-Fi password" in text, "saving asks about what was typed"); p.back()
+    p.press("review"); text = p.wait_for("Write to the node"); check("will be changed" in text and "correct horse" not in text and "DEN" in text, "the password is not shown again"); check("needs it" in text, "and a restart is advised")
+    p.press("write"); t.watch.until("Restarted and read back", 60)
+    check([n.own[k] for k in ("wifi.ssid", "wifi.pwd", "mqtt.iata", "mqtt3.preset")] == ["Barn", "correct horse", "DEN", "meshmapper"], "the node has it all")
+    p.top(); time.sleep(2); p.tap("Check its connections again"); text = p.wait_for("reports are getting out"); check("192.168.1.23" in text and "meshmapper" in text and "connected" in text, "and its reports get out")
+
+
+def a_text_setting_can_be_cleared(t):
+    n, b = node(t); n.settings["guest.password"] = "hello"; t.watch.until("ESP32 board"); connect(t); retype("guest.password", ""); p.tap("Review 1 change", scroll=False); check("cleared" in p.wait_for("Write to the node"), "it says so")
+    p.press("write"); t.watch.until("Written and read back", 20); check(n.settings["guest.password"] == "", "the node has no guest password now")
+
+
+# ---- console ----
+
+def the_console(t):
+    n, b = node(t); t.watch.until("ESP32 board"); p.tap("^Console$"); p.tap("^Connect$"); t.watch.until("Type a command", 20); time.sleep(1.2)
+    p.tap("^ver$", scroll=False); p.wait_for("v1.14.1")
+    p.press("command"); p.adb("shell", "input text get%sname"); p.adb("shell", "input keyevent 66"); p.wait_for("> Sim Repeater")
+    b.say(b"\x1b[34mINFO \x1b[0m | coloured\r\n"); p.wait_for(r"INFO  \| coloured"); check("[34m" not in p.words(), "colour codes are left out")
+    b.unplug(); p.wait_for("connection was lost", 8)
+
+
+# ---- identification ----
+
+def the_guide_reads_the_chip_and_hands_over_the_board(t):
+    n, b = node(t); t.watch.until("ESP32 board"); p.tap("^Identify it$"); p.tap("^Read the chip$"); text = t.watch.until("8 MB of flash", 30); check("CP210x" in text, "chip, flash and port")
+    check(set(b.flash[:4096]) == {0x55}, "nothing was written"); check(b.mode == "firmware", "and the board is running again")
+    fits = lambda: int(re.search(r"(\d+) boards fit", p.wait_for("boards fit"))[1])
+    first = fits(); check(30 < first < 60, f"the chip alone leaves {first} boards"); p.tap(r"^Heltec \(\d+\)$"); second = fits(); check(second < first, f"the maker leaves {second}")
+    p.tap("^Small, black and white$"); check(fits() == 2, "its screen leaves two"); p.press("seeFits"); time.sleep(0.8); p.tap("^This is my board$"); text = p.wait_for("From the guide"); check("Heltec v3" in text, "the flash screen has it")
+    t.load("ESP32-S3__heltec_v3-merged.bin", "heltec_v4_repeater-v1.19.0-a292187-merged.bin", "Heltec v4 repeater"); check("you said this board is a Heltec v3" in p.wait_for("Check this"), "and holds the file against it")
+
+
+def the_guide_asks_the_firmware(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshtasticNode()).plug(); t.watch.until("ESP32 board"); p.tap("^Identify it$"); p.tap("^Ask firmware$"); text = t.watch.until("running Meshtastic", 40)
+    check("Heltec V3" in text, "Meshtastic names its build"); b.unplug(); time.sleep(1)
+    f.replug(t.watch, EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreCompanion("Heltec V3", "v1.19.0")).plug); p.top(); p.tap("^Ask firmware$"); t.watch.until("MeshCore companion firmware v1.19.0", 40)
+
+
+# ---- Meshtastic release zips ----
+
+def a_release_zip_for_an_esp32_board(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshtasticNode()).plug(); t.watch.until("ESP32 board")
+    zip_name = "firmware-esp32s3-2.7.26.54e0d8d.zip"
+    f.give(f.put(os.path.join(t.files, zip_name)), "application/zip"); text = t.watch.until("Which board is it for", 60); check("58 boards" in text, "every board in the zip is offered")
+    p.press("search"); p.adb("shell", "input text heltec%sv3"); time.sleep(0.4); p.tap("^heltec-v3$", scroll=False)
+    text = p.wait_for("Pick another board from this zip", 20); check("Heltec v3" in text and "mt-esp32s3-ota.bin" in text and "littlefs-heltec-v3" in text, "all three files are there")
+    f.flash(t.watch, 90)
+    with zipfile.ZipFile(os.path.join(t.files, zip_name)) as z:
+        manifest = json.loads(z.read("firmware-heltec-v3-2.7.26.54e0d8d.mt.json")); main = z.read("firmware-heltec-v3-2.7.26.54e0d8d.factory.bin")
+        places = {part["subtype"]: int(part["offset"], 16) for part in manifest["part"]}
+        check(bytes(b.flash[:len(main)]) == main, "the firmware is at 0x0")
+        for file, slot in (("mt-esp32s3-ota.bin", "ota_1"), ("littlefs-heltec-v3-2.7.26.54e0d8d.bin", "spiffs")):
+            data = z.read(file); check(bytes(b.flash[places[slot]:places[slot] + len(data)]) == data, f"{file} is where Meshtastic's own manifest puts it, 0x{places[slot]:X}")
+
+
+def a_release_zip_for_an_nrf52_board(t):
+    b = NrfBoard(t.bus).plug(); t.watch.until("RAK4631 or RAK3401"); p.tap("^RAK4631$", scroll=False); t.watch.until("Recognised from USB")
+    f.give(f.put(os.path.join(t.files, "firmware-nrf52840-2.7.26.54e0d8d.zip")), "application/zip"); text = t.watch.until("Which board is it for", 60)
+    check(0 <= text.find("Matches the board on the cable") < text.find("RAK WisBlock 4631") < text.find("All of them"), "the boards it could be come first")
+    p.tap("^RAK WisBlock 4631$"); p.wait_for("Pick another board from this zip", 20); check("Check this" not in p.words(), "and its file is not questioned")
+    p.tap("Pick another board from this zip"); p.wait_for("Which board is it for"); p.back(); check("RAK WisBlock" in p.words(), "backing out keeps the first choice")
+
+
+# ---- a board's drive ----
+
+def copying_to_a_pico(t):
+    """
+    Android's own virtual disk stands in for the drive a Pico shows. Android counts it as a memory card, whose top
+    folder it keeps apps out of (a USB drive's it does not), so here the board's drive is a folder on it.
+    """
+    pico = PicoBoard(t.bus).plug(); t.watch.until("Raspberry Pi Pico board"); name = "firmware-pico-2.8.3.65961e2.uf2"; fw = t.load(name, name, "Copy to the board's drive")
+    p.press("flash"); p.wait_for("Watching for the drive"); p.tap("^Restart it into its bootloader$"); t.watch.until("The Pico is in its bootloader", 20); check("asked for the bootloader" in pico.log, "the app sent it there")
+    DISK = r"disk:\S+"
+    def use():
+        p.wait_for("Show roots", 10)
+        for _ in range(8):                       # the chooser goes on loading for a while after it shows
+            time.sleep(1.2)
+            if p.find("^Files (in|on) RPI-RP2"): break
+            if p.find("^RPI-RP2$"): p.tap("^RPI-RP2$", scroll=False)
+            else: p.tap("Show roots", scroll=False); time.sleep(0.8); p.tap("Virtual SD card", scroll=False)
+        p.tap("Use this folder", scroll=False); p.tap("^Allow$", scroll=False)
+    def soon(command, pattern):
+        for _ in range(60):
+            found = re.search(pattern, p.adb("shell", command))
+            if found: return found
+            time.sleep(0.25)
+        raise AssertionError(f"{command} never said {pattern}")
+    p.adb("shell", "sm set-virtual-disk true")
+    try:
+        p.adb("shell", f"sm partition {soon('sm list-disks', DISK)[0]} public")
+        volume = soon("sm list-volumes public", r"(public:\S+) mounted (\S+)"); drive = f"/mnt/media_rw/{volume[2]}/RPI-RP2"; p.adb("shell", "mkdir -p " + drive)
+        p.wait_for("Android has found the drive"); p.press("openDrive"); p.wait_for("Files on Virtual SD card|RPI-RP2", 10); use()
+        text = p.wait_for("Not copied"); check("INFO_UF2.TXT" in text, "a folder that is not a board's drive is refused"); p.tap("^OK$")
+        p.adb("shell", f"printf 'UF2 Bootloader v3.0\\nModel: Raspberry Pi RP2\\nBoard-ID: RPI-RP2\\n' > {drive}/INFO_UF2.TXT")
+        p.press("flash"); p.press("openDrive"); use()
+        text = p.wait_for("Are you sure"); check("Raspberry Pi RP2" in text and "v3.0" in text, "the drive says what it is"); p.press("confirm")
+        there = soon(f"find {drive} -size {len(fw)}c", r"\S+")[0]; check(there.endswith("/" + name), "it has its own name: " + there)
+        copy = os.path.join(tempfile.gettempdir(), "copied.uf2"); p.adb("pull", there, copy)
+        pico.unplug(); p.adb("shell", f"sm unmount {volume[1]}")                # a board restarts once it has the whole file, and its drive goes with it
+        t.watch.until(r"(^|\n)Done\n", 30)
+        with open(copy, "rb") as h: check(h.read() == fw, "the drive has the whole file")
+        os.remove(copy)
+    finally:
+        p.adb("shell", "sm set-virtual-disk false")
+
+
+# ---- leaving the app part-way ----
+
+def flashing_goes_on_with_the_app_away_and_the_screen_off(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode()).plug(); t.watch.until("ESP32 board")
+    fw = t.load("ESP32-S3__heltec_v3-merged.bin", "Heltec_v3_repeater-v1.19.0-a292187-merged.bin", "Heltec v3 repeater")
+    def away():
+        p.wait_for("writing, ", 20); services = p.adb("shell", "dumpsys activity services " + p.APP); check("isForeground=true" in services, "Android is told a flash is under way")
+        p.back(); time.sleep(0.5); check(p.APP not in {n.package for n in p.screen()}, "back leaves the app"); p.adb("shell", "input keyevent 223"); time.sleep(5)
+        p.adb("shell", "input keyevent 224; input keyevent 82"); p.adb("shell", f"am start -n {p.APP}/.MainActivity"); time.sleep(0.5)
+    f.flash(t.watch, during=away); check(bytes(b.flash[:len(fw)]) == fw, "the flash holds the file")
+    check("isForeground=true" not in p.adb("shell", "dumpsys activity services " + p.APP), "and the service has gone")
+
+
+def _swipe_away():
+    """What swiping the app off the list of recent apps does: Android removes its task, and later its process."""
+    p.adb("shell", "input keyevent 3"); time.sleep(0.8)
+    task = re.search(r"taskId=(\d+): " + re.escape(p.APP), p.adb("shell", "am stack list")); check(task, "the app has a task"); p.adb("shell", "am stack remove " + task[1])
+
+
+def _heltec_with_a_file(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode()).plug(); t.watch.until("ESP32 board")
+    return b, t.load("ESP32-S3__heltec_v3-merged.bin", "Heltec_v3_repeater-v1.19.0-a292187-merged.bin", "Heltec v3 repeater")
+
+
+def swiped_away_while_flashing(t):
+    p.adb("shell", f"pm grant {p.APP} android.permission.POST_NOTIFICATIONS"); b, fw = _heltec_with_a_file(t)
+    p.press("flash"); p.press("confirm"); t.watch.until("writing, ", 30); _swipe_away()
+    for _ in range(80):
+        if "Flashing is done" in p.adb("shell", "dumpsys notification --noredact"): break
+        time.sleep(0.5)
+    else: raise AssertionError("no notification that it is done")
+    check(bytes(b.flash[:len(fw)]) == fw, "the flash went on and holds the file"); time.sleep(1)
+    for _ in range(20):                                     # Android closes an app like this at once or a little later
+        if not p.adb("shell", "pidof " + p.APP).strip(): break
+        p.adb("shell", "am kill " + p.APP); time.sleep(0.5)
+    else: raise AssertionError("the app is still running")
+    p.adb("shell", f"am start -n {p.APP}/.MainActivity"); text = p.wait_for("ended while the app was closed", 15); check(re.search(r"(^|\n)Done\n", text) and "Set up this node" in text, "the result was kept")
+    check("Flashing is done" not in p.adb("shell", "dumpsys notification --noredact | grep -i 'flashing is done'"), "the notification goes once the app is open"); check("I understand" not in text, "with nothing over it"); p.press("done"); p.wait_for("STEP 1|I understand")
+
+
+def cut_off_while_flashing(t):
+    b, fw = _heltec_with_a_file(t); p.press("flash"); p.press("confirm"); t.watch.until("writing, ", 30); p.adb("shell", "am force-stop " + p.APP); time.sleep(1)
+    p.adb("shell", f"am start -n {p.APP}/.MainActivity"); text = p.wait_for("closed while it was flashing", 15); check("It did not work" in text and "Try again" not in text, "it says what happened, and does not offer what it cannot do")
+    p.press("done"); p.wait_for("STEP 1|I understand"); p.adb("shell", "am force-stop " + p.APP); time.sleep(1); p.adb("shell", f"am start -n {p.APP}/.MainActivity"); text = p.wait_for("STEP 1|I understand", 15); check("closed while" not in text, "and says it once")
+
+
+def stopping_part_way(t):
+    b = EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode()).plug(); t.watch.until("ESP32 board")
+    t.load("ESP32-S3__heltec_v3-merged.bin", "Heltec_v3_repeater-v1.19.0-a292187-merged.bin", "Heltec v3 repeater")
+    def stop(): p.wait_for("writing, ", 20); p.press("stop"); p.wait_for("Stop flashing"); p.tap("^Stop$", scroll=False)
+    text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
+
+
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to an_nrf52_node an_observer_is_set_up a_text_setting_can_be_cleared the_console the_guide_reads_the_chip_and_hands_over_the_board the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
