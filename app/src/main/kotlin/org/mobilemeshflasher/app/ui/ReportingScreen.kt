@@ -211,7 +211,7 @@ private fun Log(log: List<String>, onCopy: () -> Unit, onShare: () -> Unit) {
     Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
         Fold("Log", open, { open = !open }, about = if (open) null else log.last(), image = Icon.Terminal) {
             LogText(log.takeLast(100))
-            Row { LinkButton("Copy", image = Icon.Copy, onClick = onCopy); LinkButton("Share", image = Icon.Share, onClick = onShare) }
+            LogButtons(onCopy, onShare)
         }
     }
 }

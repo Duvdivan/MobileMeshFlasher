@@ -65,7 +65,7 @@ import org.mobilemeshflasher.core.Board
 /** Where the main screen can lead. */
 class FlashScreenActions(
     val settings: () -> Unit, val console: () -> Unit, val identify: () -> Unit, val chooseBoard: () -> Unit, val confirmBoard: (Board) -> Unit, val forgetBoard: () -> Unit, val look: () -> Unit,
-    val risk: () -> Unit, val repo: () -> Unit, val flash: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, val online: (Boolean) -> Unit, val firmware: FirmwareActions,
+    val risk: () -> Unit, val repo: () -> Unit, val flash: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, /** For a Conduit's log, which MeshOMatic takes. */ val sendLog: (() -> Unit)?, val online: (Boolean) -> Unit, val firmware: FirmwareActions,
 )
 
 /** The main screen: which board, which file, and the button that flashes it. */
@@ -83,9 +83,9 @@ fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: Lis
                 }
                 BoardCard(a, act.identify, act.chooseBoard, act.confirmBoard, act.forgetBoard, act.look)
                 FirmwareCard(a, reading, bundle, act.firmware)
-                LogPanel(log, act.copyLog, act.shareLog)
+                LogPanel(log, act.copyLog, act.shareLog, act.sendLog)
                 Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-                    ToggleRow("Use the internet", if (online) "For firmware, the map, and how a Conduit stands on its site" else "Off. Only firmware downloads, the map and asking about a Conduit need it", online, Modifier.tag("online"), Icon.Cloud, onChange = act.online)
+                    ToggleRow("Use the internet", if (online) "For firmware, the map, and what you ask or send MeshOMatic about a Conduit" else "Off. Only firmware downloads, the map, and asking or sending MeshOMatic something about a Conduit need it", online, Modifier.tag("online"), Icon.Cloud, onChange = act.online)
                 }
                 About(act.repo)
             }
@@ -144,13 +144,13 @@ private fun Tool(name: String, image: ImageVector, modifier: Modifier, onClick: 
     }
 
 @Composable
-private fun LogPanel(lines: List<String>, onCopy: () -> Unit, onShare: () -> Unit) {
+private fun LogPanel(lines: List<String>, onCopy: () -> Unit, onShare: () -> Unit, onSend: (() -> Unit)?) {
     if (lines.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
         Fold("Log", open, { open = !open }, about = if (open) null else lines.last(), image = Icon.Terminal) {
             LogText(lines.takeLast(200))
-            Row { LinkButton("Copy", image = Icon.Copy, onClick = onCopy); LinkButton("Share", image = Icon.Share, onClick = onShare) }
+            LogButtons(onCopy, onShare, onSend = onSend)
         }
     }
 }

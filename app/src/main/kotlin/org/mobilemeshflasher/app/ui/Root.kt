@@ -60,12 +60,15 @@ import org.mobilemeshflasher.app.map.OpenStreetMap
 import org.mobilemeshflasher.app.node.ConduitViewModel
 import org.mobilemeshflasher.app.node.NodeViewModel
 import org.mobilemeshflasher.app.node.ReportingViewModel
+import org.mobilemeshflasher.app.online.SendLogViewModel
 import org.mobilemeshflasher.core.BoardChoice
 import org.mobilemeshflasher.core.BoardGuide
 import org.mobilemeshflasher.core.DriveInfo
+import org.mobilemeshflasher.core.FirmwareRole
 import org.mobilemeshflasher.core.FirmwareSources
 import org.mobilemeshflasher.core.Lookalikes
 import org.mobilemeshflasher.core.Publisher
+import org.mobilemeshflasher.core.conduit.LogUpload
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 
 private enum class Place { FLASH, NODE, CONSOLE, IDENTIFY, BOARDS, PRESETS, MAP, BROKER, REPORTING, CONDUIT, DOWNLOAD }
@@ -85,6 +88,9 @@ private fun Context.copy(label: String, text: String, secret: Boolean = false) {
     Toast.makeText(this, "$label copied", Toast.LENGTH_SHORT).show()
 }
 
+/** What was copied last. Android tells the person that the app has read it, so this is only for when they tap Paste. */
+private fun Context.pasted(): String? = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+
 private fun Context.browse(url: String) = try {
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 } catch (e: Exception) {
@@ -103,6 +109,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     val identify = viewModel<IdentifyViewModel>()
     val reporting = viewModel<ReportingViewModel>()
     val conduit = viewModel<ConduitViewModel>()
+    val sender = viewModel<SendLogViewModel>()
 
     val a by flasher.assessment.collectAsStateWithLifecycle()
     val run by flasher.run.collectAsStateWithLifecycle()
@@ -161,6 +168,10 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     /** Opens a screen that is no use offline, once the person has agreed to that. */
     fun goOnline(to: Place) { if (!online) wantsOnline = to else if (to == Place.MAP) place = to else if (to != place) go(to) }
 
+    /** Shows what sending a log to MeshOMatic takes. Being asked about the internet comes first, if need be. */
+    fun sendLog(of: String, text: String, board: String? = null, publicKey: String? = null) { sender.offer(of, text, board, publicKey); if (!online) wantsOnline = place }
+    val sendFlashLog = { sendLog("the flashing", flasher.log.toShare()) }.takeIf { a.name?.role == FirmwareRole.CONDUIT }
+
     // a file opened from another app belongs on the main screen, unless settings are half typed on this one
     val arrivals by flasher.arrivals.collectAsStateWithLifecycle()
     var shownArrivals by rememberSaveable { mutableStateOf(0) }
@@ -183,7 +194,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                 Place.FLASH -> FlashScreen(a, reading, bundle, log, online, FlashScreenActions(
                     settings = { go(Place.NODE) }, console = { go(Place.CONSOLE) }, identify = { go(Place.IDENTIFY) }, chooseBoard = { go(Place.BOARDS) }, confirmBoard = { flasher.choose(BoardChoice(it, fromFirmware = true)) }, forgetBoard = { flasher.choose(null) }, look = flasher::look,
                     risk = { risk = true }, repo = { context.browse(MainActivity.REPO_URL) }, flash = { if (a.usesDrive) driveHowTo = true else if (flasher.boardIsSettled()) confirming = true },
-                    copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) },
+                    copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) }, sendLog = sendFlashLog,
                     online = { if (it) wantsOnline = Place.FLASH else app.web.allow(false) },
                     firmware = FirmwareActions({ pickFile.launch(anything) }, { publisher = Publisher.MESHCORE; goOnline(Place.DOWNLOAD) }, flasher::stopLoading, { sources = true }, { flasher.askBundle(true) }, { pickExtra.launch(anything) }, flasher::clearExtras, flasher::setOptions, { driveHowTo = true }),
                 ))
@@ -194,13 +205,15 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                         load = { loadSettings.launch(anything) }, save = { if (node.typedSecrets.isNotEmpty()) askPassword = true else { withPassword = false; saveSettings.launch(node.fileName()) } },
                         copy = { label, text, secret -> context.copy(label, text, secret) }, presets = { place = Place.PRESETS }, map = { mapFor = Place.NODE; goOnline(Place.MAP) }, broker = { slot = it; place = Place.BROKER }, observer = { publisher = Publisher.OBSERVER; goOnline(Place.DOWNLOAD) }, reporting = { go(Place.REPORTING); reporting.connect() }, conduit = { go(Place.CONDUIT); conduit.connect() }, console = { go(Place.CONSOLE) },
                         copyLog = { context.copy("Log", node.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher settings log", node.log.toShare()) },
+                        sendLog = { sendLog("its settings", node.log.toShare(), publicKey = s.info?.publicKey) }.takeIf { s.isConduit },
                     )) { go(Place.FLASH) }
                 }
                 Place.CONDUIT -> {
                     val s by conduit.state.collectAsStateWithLifecycle()
                     val lines by conduit.log.lines.collectAsStateWithLifecycle()
                     ConduitScreen(s, conduit, lines, ConduitActions({ mapFor = Place.CONDUIT; goOnline(Place.MAP) }, { go(Place.NODE); node.connect() }, { context.browse(it) }, { label, text -> context.copy(label, text) },
-                        { conduit.askSite(); if (!online) wantsOnline = Place.CONDUIT }, { context.copy("Log", conduit.log.toShare()) }, { context.share("Mobile Mesh Flasher Conduit log", conduit.log.toShare()) })) { go(Place.FLASH) }
+                        { conduit.askSite(); if (!online) wantsOnline = Place.CONDUIT }, { context.copy("Log", conduit.log.toShare()) }, { context.share("Mobile Mesh Flasher Conduit log", conduit.log.toShare()) },
+                        { sendLog("setting it up", conduit.log.toShare(), s.board?.id, s.publicKey) })) { go(Place.FLASH) }
                 }
                 Place.REPORTING -> {
                     val s by reporting.state.collectAsStateWithLifecycle()
@@ -263,14 +276,16 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                 reporting = { flasher.dismissRun(); go(Place.REPORTING); reporting.connect() },
                 conduit = { flasher.dismissRun(); go(Place.CONDUIT); conduit.connect() },
                 firmware = { flasher.dismissRun(); flasher.clearFile(); if (online) { publisher = Publisher.MESHCORE; go(Place.DOWNLOAD) } else { go(Place.FLASH); pickFile.launch(anything) } },
-                copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) },
+                copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) }, sendLog = sendFlashLog,
             ))
         }
     }
 
     // ---- questions and messages --------------------------------------------------------------------------
 
-    wantsOnline?.let { to -> AskOnline({ app.web.allow(true); wantsOnline = null; if (to == Place.MAP) place = to else if (to != Place.FLASH && to != place) go(to) }, { wantsOnline = null }) }
+    wantsOnline?.let { to -> AskOnline({ app.web.allow(true); wantsOnline = null; if (to == Place.MAP) place = to else if (to != Place.FLASH && to != place) go(to) }, { wantsOnline = null; sender.close() }) }
+    val sending by sender.log.collectAsStateWithLifecycle()
+    if (online) sending?.let { SendLog(it, SendLogActions(sender::type, { sender.paste(context.pasted()) }, { context.browse(LogUpload.PAGE) }, sender::send, sender::close)) }
     if (confirming && run == null) ConfirmFlash(a, { confirming = false; flasher.flash() }, { confirming = false })
     if (driveHowTo) DriveHowTo(a, flasher::askPicoForDrive, { drive -> driveHowTo = false; pickDrive.launch(drive?.start) }, { driveHowTo = false })
     drive?.let { (uri, info, warning) -> ConfirmDrive(a, info, warning, { drive = null; flasher.copyToDrive(uri) }, { drive = null }) }

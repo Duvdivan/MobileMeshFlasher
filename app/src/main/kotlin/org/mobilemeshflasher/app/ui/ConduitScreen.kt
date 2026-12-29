@@ -54,7 +54,7 @@ import org.mobilemeshflasher.core.conduit.ConduitSetup
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 
 /** What the screen needs from outside. */
-class ConduitActions(val map: () -> Unit, /** Its settings as a repeater, on the screen for those. */ val repeater: () -> Unit, val open: (String) -> Unit, val copy: (label: String, text: String) -> Unit, /** Has the site asked about the Conduit, once the app may go online. */ val askSite: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class ConduitActions(val map: () -> Unit, /** Its settings as a repeater, on the screen for those. */ val repeater: () -> Unit, val open: (String) -> Unit, val copy: (label: String, text: String) -> Unit, /** Has the site asked about the Conduit, once the app may go online. */ val askSite: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, val sendLog: () -> Unit)
 
 /** Sets up a MeshOMatic Conduit: its radio, its name, its Wi-Fi, and then how to claim it on the site. */
 @Composable
@@ -256,7 +256,7 @@ private fun LogFold(log: List<String>, act: ConduitActions) {
     Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
         Fold("Log", open, { open = !open }, about = if (open) null else log.last(), image = Icon.Terminal) {
             LogText(log.takeLast(100))
-            Row { LinkButton("Copy", image = Icon.Copy, onClick = act.copyLog); LinkButton("Share", image = Icon.Share, onClick = act.shareLog) }
+            LogButtons(act.copyLog, act.shareLog, onSend = act.sendLog)
         }
     }
 }

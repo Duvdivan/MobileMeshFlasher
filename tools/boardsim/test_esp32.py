@@ -120,14 +120,14 @@ def a_board_that_never_answers(t):
 def a_ch340_board(t):
     b = EspBoard(t.bus, "ESP32", 4, "ch340", MeshCoreNode()).plug(); t.watch.until("ESP32 board")
     fw = t.load("ESP32__tbeam-merged.bin", "Tbeam_SX1262_repeater-v1.19.0-a292187-merged.bin", "T-Beam")
-    f.flash(t.watch); check(same(b, fw), "the flash holds the file"); check("baud 921600" in b.log, "at full speed")
+    f.flash(t.watch); check(same(b, fw), "the flash holds the file"); check("baud 921600" in b.log, "at full speed"); p.tap("^Details$", scroll=True); time.sleep(0.6); check("Copy the log" in p.words() and p.by("sendLog") is None, "the log of what is not a Conduit is not offered to MeshOMatic")
 
 
 def a_conduit_says_its_code_on_its_first_start(t):
     """What it prints while nobody has its port open is lost, so the installation stays on the line for the code; then to where it can be claimed."""
     n = ConduitSim(boot=9.0); b = EspBoard(t.bus, "ESP32-S3", 16, "firmware", MeshCoreNode(board="Heltec V4 OLED"), usb_name="heltec_wifi_lora_32 v4 (16 MB FLASH, 2 MB PSRAM) - TinyUSB CDC").plug(); t.watch.until("ESP32 board")
     fw = t.load("ESP32-S3__heltec_v3-merged.bin", "heltec_v4_conduit-2026-12-26.6967d397-merged.bin", "Conduit"); b.firmware_after = n
-    text, took = f.flash(t.watch, 150); check(same(b, fw), "the flash holds the file"); check(n.told and "running" in text, "it was seen to start"); p.tap("^Details$", scroll=True); time.sleep(0.6); log = p.words(); check("said its pairing code" in log and "K7Q" not in log, "its code was heard, and is not in the log")
+    text, took = f.flash(t.watch, 150); check(same(b, fw), "the flash holds the file"); check(n.told and "running" in text, "it was seen to start"); p.tap("^Details$", scroll=True); time.sleep(0.6); log = p.words(); check("said its pairing code" in log and "K7Q" not in log, "its code was heard, and is not in the log"); check(p.by("sendLog") is not None, "MeshOMatic can have the log")
     p.press("setUpConduit"); t.watch.until("New: fill in", 60); p.press("preset", scroll=True); time.sleep(0.6); p.tap("^(USA / Canada.*|Canada)$", scroll=True); time.sleep(0.4)
     for field, value in (("region", "DEN"), ("ssid", "Barn"), ("psk", "correct horse")): retype(field, value)
     p.press("write"); text = t.watch.until("Last step: make it yours", 150); check("K7Q 2ZP" in text, "and is there when it is time to claim it")

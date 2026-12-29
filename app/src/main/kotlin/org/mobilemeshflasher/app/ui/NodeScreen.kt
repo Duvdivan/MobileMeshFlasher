@@ -52,7 +52,7 @@ import org.mobilemeshflasher.core.meshcore.Reading
 import org.mobilemeshflasher.core.meshcore.Role
 
 /** What the screen needs from outside: Android's file choosers and the clipboard. */
-class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val map: () -> Unit, val broker: (slot: Int) -> Unit, val observer: () -> Unit, val reporting: () -> Unit, val conduit: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val map: () -> Unit, val broker: (slot: Int) -> Unit, val observer: () -> Unit, val reporting: () -> Unit, val conduit: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit, /** For a Conduit's log, which MeshOMatic takes. */ val sendLog: (() -> Unit)?)
 
 private val sectionIcons = mapOf("Identity and location" to Icon.Pin, "Radio" to Icon.Waves, ObserverFields.WIFI to Icon.Wifi, ObserverFields.REPORTS to Icon.Cloud, "Access" to Icon.Lock, "Routing" to Icon.Mesh, "Adverts" to Icon.Send, PowerFields.SECTION to Icon.Battery)
 
@@ -261,7 +261,7 @@ private fun LogFold(log: List<String>, act: NodeActions) {
     Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
         Fold("Log", open, { open = !open }, about = if (open) null else log.last(), image = Icon.Terminal) {
             LogText(log.takeLast(150))
-            Row { LinkButton("Copy", image = Icon.Copy, onClick = act.copyLog); LinkButton("Share", image = Icon.Share, onClick = act.shareLog) }
+            LogButtons(act.copyLog, act.shareLog, onSend = act.sendLog)
         }
     }
 }

@@ -30,13 +30,15 @@ Raspberry Pi Pico boards.
 - **Set up MeshCore repeaters, room servers and sensors**: every setting in one form, saved to a file to load onto the next one.
 - **Set up observers** too: their Wi-Fi, region code and brokers, whether the reports are getting out, and if not, why.
 - **Install and set up a MeshOMatic Conduit**, up to the code that makes it yours on the site, and change its settings as a repeater.
+  When something goes wrong, send MeshOMatic the log.
 - **Have a Meshtastic node report to a map**: its Wi-Fi, the MQTT server, and which channels it passes on.
 - **Tune power saving** on EasySkyMesh builds: receiver and GPS sleep, the receive amplifier, a low-battery cutoff.
 - **Pick a node's place on a map**, and **make a key that starts as you like**, such as `C0FFEE…`.
 - **Find out which board you have**, when USB does not say.
 - **Talk to a board** through a serial console.
 
-It works offline, and has no access to your files. Downloading firmware and the map need the internet; the app asks
+It works offline, and has no access to your files. Downloading firmware, the map, and asking or sending MeshOMatic something
+about a Conduit need the internet; the app asks
 before it first goes online, and [says with whom it talks](docs/HOW_IT_WORKS.md#going-online). It asks for your location
 only if you tap *Where I am now* on the map. No advertising, no tracking.
 

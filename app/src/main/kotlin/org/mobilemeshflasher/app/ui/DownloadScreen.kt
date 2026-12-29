@@ -47,6 +47,7 @@ fun AskOnline(onYes: () -> Unit, onNo: () -> Unit) =
         Body("•  Firmware: lists and files from the projects' own pages, on GitHub, on the observer project's server and on MeshOMatic.")
         Body("•  The map: pictures and place search from OpenStreetMap.")
         Body("•  A MeshOMatic Conduit: how it stands on the site, if you ask for that. It sends the Conduit's public key.")
+        Body("•  A Conduit's log: to MeshOMatic, if you choose to send it.")
         Body("Nothing else about you, your boards or your nodes is sent. Like any website, those servers see your phone's internet address, and which file or part of the map it asks for.")
         Small("You can switch this off again at the bottom of the main screen.")
     }

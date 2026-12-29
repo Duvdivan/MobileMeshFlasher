@@ -198,14 +198,21 @@ It talks to these servers, over https only, and only while you use the feature:
 | --- | --- |
 | `api.github.com`, `github.com` and where that sends downloads | the release lists and files of MeshCore, Meshtastic, ZephCore and OTAFIX |
 | `observer-fw.gessaman.com` | the observer project's own list and files |
-| `map.meshomatic.net` | MeshOMatic's list of boards for its Conduit firmware, its radio presets, and the firmware; and, if you tap for it, how your Conduit stands on the site |
+| `map.meshomatic.net` | MeshOMatic's list of boards for its Conduit firmware, its radio presets, and the firmware; and, if you choose to, how your Conduit stands on the site, or a log you send |
 | `tile.openstreetmap.org` | the map's pictures: the squares in view, two at a time |
 | `nominatim.openstreetmap.org` | looking up a place by name, when you ask for it |
 
 What they learn is what any website learns: the phone's internet address, its language, that this app is asking, and
-which file or part of the map. Nothing else about you, your boards or your nodes is sent, with one exception: *Ask the site how
-it stands*, on the page about claiming a Conduit, sends that Conduit's public key to MeshOMatic. The Conduit sends it there
-itself as well.
+which file or part of the map. Nothing else about you, your boards or your nodes is sent, with two exceptions, both for
+Conduits and both only when you tap for them:
+
+- *Ask the site how it stands*, on the page about claiming a Conduit, sends that Conduit's public key to MeshOMatic. The
+  Conduit sends it there itself as well.
+- *Send to MeshOMatic*, under the log of a Conduit, sends that log. You make an upload code in your account on the site and
+  bring it to the app, so the app has nothing to do with the account; the code lasts 15 minutes and is good for five logs. The log
+  is the one you see and could copy or share, which holds no network names, passwords, codes or places. The app's version, the
+  phone's model, the kind of board and the Conduit's public key go with it. The site removes from it what looks private, shows it
+  to you and to its admins, and deletes it after 90 days, or when you do. (`core/.../conduit/LogUpload.kt`)
 
 **Downloading firmware.** Only releases their publishers call stable are offered; Meshtastic's newest is often a test
 release, and is passed over. Which file is for which board is worked out from the file names, in `FirmwareFeed.kt`: for
@@ -345,6 +352,7 @@ the site's own flasher does over USB, and stops where the account begins.
   answered as if it were wrong. That also happens to a board that has been claimed before: a fresh installation makes it a new
   node, but the site knows the board again and usually gives it back to its account without any code. So the app can ask the
   site how it stands, and says which it is.
+- **When something goes wrong**, its log can be sent to MeshOMatic from the app; see [Going online](#going-online).
 - **As a repeater.** *Node settings* has what a Conduit shares with any other repeater. Its region, Wi-Fi and reporting are
   left to its own setup, and its path hash size to MeshOMatic unless you choose one. With another identity key it is a new
   Conduit to the site, and may have to be claimed again.

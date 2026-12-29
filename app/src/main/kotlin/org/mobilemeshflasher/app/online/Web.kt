@@ -25,7 +25,7 @@ class AnswerException(val code: Int, text: String) : IOException(text)
  * for good or can never have it. The answer can be taken back on the main screen.
  *
  * Only https addresses are asked, and what is sent is what a browser would send: the address, the language, and which
- * app is asking.
+ * app is asking. The one thing that is handed over, with [post], is a log the person chose to send.
  */
 class Web(context: Context) {
     private val store = context.getSharedPreferences("online", Context.MODE_PRIVATE)
@@ -119,6 +119,22 @@ class Web(context: Context) {
                 }
             }
             return out
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Hands [body] to [url], and returns the server's answer with its status, whatever it is. It goes to that address and to no other the server may point to. */
+    fun post(url: String, body: ByteArray, headers: Map<String, String>): Pair<Int, String> {
+        val c = connect(url, headers + ("Content-Type" to "text/plain; charset=utf-8"))
+        try {
+            c.instanceFollowRedirects = false
+            c.useCaches = false
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.outputStream.use { it.write(body) }
+            val status = c.responseCode
+            return status to (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
         } finally {
             c.disconnect()
         }
