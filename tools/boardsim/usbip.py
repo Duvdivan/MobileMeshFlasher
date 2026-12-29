@@ -37,6 +37,7 @@ class UsbDevice:
         self.seen = threading.Event()
         # What the board does with what it is sent happens on a thread of its own, in order. A chip busy
         # erasing must not stop the cable from answering, any more than a real one does.
+        self.held = []                       # packets it has not accepted yet
         self.todo = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -63,12 +64,22 @@ class UsbDevice:
     def unplugged(self):
         """The connection has gone."""
 
+    def takes_in(self, endpoint):
+        """Whether it accepts a packet on this bulk OUT endpoint now. One it does not is kept waiting, as real hardware does."""
+        return True
+
     # -- plumbing -------------------------------------------------------------------------------------
     def send(self, endpoint, data):
         """Queues data for the host to read from a bulk IN endpoint."""
         with self.lock:
             self.ready[endpoint] += data
             self._deliver(endpoint)
+
+    def take_in_held(self):
+        """Accepts what was kept waiting, now that it can."""
+        with self.lock: held, self.held = self.held, []
+        for seq, endpoint, data in held:
+            self._answer(seq, 0, b"", len(data)); self.todo.put(lambda endpoint=endpoint, data=data: self.received(endpoint, data))
 
     def discard(self, endpoint):
         with self.lock:
@@ -137,7 +148,8 @@ class UsbDevice:
                 if command == CMD_UNLINK:
                     victim = struct.unpack(">I", head[20:24])[0]
                     with self.lock:
-                        found = False
+                        found = any(h[0] == victim for h in self.held)
+                        self.held = [h for h in self.held if h[0] != victim]
                         for pending in self.waiting.values():
                             for item in list(pending):
                                 if item[0] == victim:
@@ -156,6 +168,8 @@ class UsbDevice:
                         self._answer(seq, 0, reply, len(reply))
                     else:
                         self._answer(seq, 0, b"", len(data))
+                elif direction == 0 and (self.held or not self.takes_in(endpoint)):
+                    with self.lock: self.held.append((seq, endpoint, data))
                 elif direction == 0:
                     # answered first, as a real device acknowledges a packet before acting on it
                     self._answer(seq, 0, b"", len(data))
@@ -169,7 +183,7 @@ class UsbDevice:
         finally:
             with self.lock:
                 self.sock = None
-                self.waiting.clear(); self.ready.clear()
+                self.waiting.clear(); self.ready.clear(); self.held = []
             try:
                 sock.close()
             except OSError:
@@ -262,6 +276,9 @@ class SerialDevice(UsbDevice):
     def speed(self, baud):
         self.baud = baud
         self.todo.put(lambda: self.port.speed(baud))
+
+    def takes_in(self, endpoint):
+        return endpoint != self.data_out or not getattr(self.port, "deaf", False)
 
     def received(self, endpoint, data):
         if endpoint == self.data_out:

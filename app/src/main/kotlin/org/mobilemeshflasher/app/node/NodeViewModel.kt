@@ -18,12 +18,16 @@ import org.mobilemeshflasher.app.flash.LogBook
 import org.mobilemeshflasher.app.usb.FirmwareTalk
 import org.mobilemeshflasher.app.usb.Running
 import org.mobilemeshflasher.app.usb.UsbSerialLink
+import org.mobilemeshflasher.app.usb.asLost
+import org.mobilemeshflasher.app.usb.forLog
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.GeoSpot
+import org.mobilemeshflasher.core.conduit.ConduitNode
 import org.mobilemeshflasher.core.meshcore.ConfigField
 import org.mobilemeshflasher.core.meshcore.ConfigFile
 import org.mobilemeshflasher.core.meshcore.FieldKind
+import org.mobilemeshflasher.core.meshcore.MeshCli
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 import org.mobilemeshflasher.core.meshcore.NewNode
 import org.mobilemeshflasher.core.meshcore.NodeConfig
@@ -67,7 +71,7 @@ data class NodeState(
     val revealedKey: String? = null,
     /** What answered is a Meshtastic node, for which there is a screen of its own. */
     val isMeshtastic: Boolean = false,
-    /** What answered is a MeshOMatic Conduit, for which there is one too. */
+    /** What answered is a MeshOMatic Conduit. This screen has its settings as a repeater; the rest of it has a screen of its own, which comes first. */
     val isConduit: Boolean = false,
     /** The public key a node reported after its key was changed, until the screen has shown it. */
     val newPublicKey: String? = null,
@@ -133,9 +137,9 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
                 status(e.message ?: "It did not work.", failed = true)
             } catch (e: Exception) {
                 ensureActive()                 // the port was closed because the screen was left: nothing to report
-                log.add("FAILED: ${e.message ?: e.javaClass.simpleName}")
+                log.add("FAILED: ${e.forLog()}")
                 closeLink()
-                status("The connection was lost (${e.message ?: "the board went away"}). Connect again to continue.", failed = true)
+                status("The connection was lost: ${e.asLost()}. Connect again to continue.", failed = true)
             } finally {
                 _state.update { it.copy(busy = false, progress = null) }
             }
@@ -177,35 +181,41 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         path = board.path
         log.add("Board: $board")
         status(if (restarted) "The node is starting. That can take it half a minute…" else "Waiting for the node to answer…")
-        val running = FirmwareTalk.identify(opened, restarted)
-        if (running !is Running.CommandLine) {
+        val running = FirmwareTalk.identifyOrWake(usb, opened, board, restarted, log::add)
+        val isConduit = running is Running.Conduit || restarted && _state.value.isConduit             // after a restart it is known already, and not asked again
+        val cli = when (running) {
+            is Running.CommandLine -> running.cli
+            is Running.Conduit -> running.cli.takeIf { ConduitNode.regionIn((it.get("mqtt.iata") as? MeshCli.Setting.Value)?.value).isNotEmpty() }
+            else -> null
+        }
+        if (cli == null) {
             closeLink()
             _state.update { it.copy(isMeshtastic = running is Running.Meshtastic, isConduit = running is Running.Conduit) }
             throw FlashException(when (running) {
                 is Running.Companion -> "This board is running MeshCore companion firmware (${listOfNotNull(running.info.board, running.info.version).joinToString(", ")}). Companions are set up from the MeshCore app; this screen is for repeaters, room servers and sensors."
-                is Running.Conduit -> "This board is a MeshOMatic Conduit. It has a setup of its own."
+                is Running.Conduit -> "This board is a MeshOMatic Conduit that has yet to be set up. That comes first: its region, its name and its Wi-Fi. Its settings as a repeater are here afterwards."
                 is Running.Meshtastic -> "${MeshtasticHardware.describe(running.info)} This screen is for MeshCore repeaters, room servers and sensors. A Meshtastic node is set up from the Meshtastic app, except that this app can have it report to a map."
                 else -> if (restarted) "The board is back on the cable, but its command line has not answered yet. Some nodes take a while to start: tap Connect in a moment." else "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again. If its firmware saves power, its USB port may be asleep: press RESET and connect within two minutes."
             })
         }
-        val node = NodeConfig(running.cli)
+        val node = NodeConfig(cli)
         config = node
-        _state.update { it.copy(isMeshtastic = false, isConduit = false) }
+        _state.update { it.copy(isMeshtastic = false, isConduit = isConduit) }
         status("Reading its settings…")
         val info = node.info()
-        val fields = MeshCoreFields.forNode(info.role, node.observerFields())
+        val fields = if (isConduit) MeshCoreFields.conduit else MeshCoreFields.forNode(info.role, node.observerFields())
         val readings = node.readAll(fields, ::progress)
         val observer = if (fields.any { it.key == ObserverFields.PROBE }) node.observerStatus() else null
         val id = info.publicKey?.uppercase() ?: "unknown"
         // the same node again, after a loose cable or a tap on refresh: what was typed for it still stands
         val sameNode = info.publicKey != null && info.publicKey == _state.value.info?.publicKey
-        val advise = fields.any { it.key == PathHash.KEY } && PathHash.isOneByte(readings[PathHash.KEY]) && advised.add(id)
-        val isNew = NewNode.looksNew(readings)
+        val advise = !isConduit && fields.any { it.key == PathHash.KEY } && PathHash.isOneByte(readings[PathHash.KEY]) && advised.add(id)
+        val isNew = !isConduit && NewNode.looksNew(readings)
         if (isNew && info.publicKey != null && memory.firstPassword(id) == null) memory.firstPassword(id, true)
         _state.update { it.copy(connected = true, info = info, fields = fields, readings = readings, observer = observer, advisePathHash = advise, isNew = isNew,
             askPreset = isNew && readings["radio"] is Reading.Value && !memory.presetAsked(id), firstPassword = memory.firstPassword(id) == true, edits = if (keepEdits || sameNode) it.edits else emptyMap()) }
         flasher.boardSaid(info.board)
-        log.add("Read ${readings.count { it.value is Reading.Value }} settings from ${info.roleText ?: "node"} ${info.firmware ?: ""}".trim())
+        log.add("Read ${readings.count { it.value is Reading.Value }} settings from ${if (isConduit) "a Conduit" else info.roleText ?: "node"} ${info.firmware ?: ""}".trim())
         status("Connected")
     }
 
@@ -254,7 +264,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         status("Reading them back…")
         val readings = node.readAll(_state.value.fields, ::progress)
         val observer = if (_state.value.observer != null) node.observerStatus() else null
-        _state.update { it.copy(readings = readings, observer = observer, isNew = NewNode.looksNew(readings)) }
+        _state.update { it.copy(readings = readings, observer = observer, isNew = !it.isConduit && NewNode.looksNew(readings)) }
         when {
             refused.isNotEmpty() -> {
                 status("${refused.size} of ${results.size} settings were refused by the node.", failed = true)
@@ -317,6 +327,7 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun restartAndRead(before: String) {
         (config ?: throw FlashException("Not connected.")).reboot()
         log.add("Node restarting.")
+        path?.let(usb::restarted)
         delay(300)
         closeLink()
         status("${before}The node is restarting…")

@@ -118,7 +118,7 @@ def a_board_known_by_its_bootloader(t):
     p.tap("^RAK3401$", scroll=False); text = t.watch.until("You confirmed this"); check("comes from the firmware that is on it now" in text, "and explains the name on the card")
     t.load(SMALL, "RAK_3401_repeater-v1.19.0-a292187.zip", "RAK3401|3401")
     f.flash(t.watch, 80); p.press("done"); p.tap("^Log$"); check("Its bootloader says so too" in p.wait_for("SUCCESS"), "the bootloader bore it out")
-    b.unplug(); time.sleep(7); f.replug(t.watch, lambda: b.plug("app")); text = t.watch.until("Known from its bootloader", 20); check("RAK4631 or RAK3401" not in text, "the next time it is not asked about")
+    b.unplug(); time.sleep(7); f.replug(t.watch, lambda: b.plug("app")); t.watch.until("RAK4631 name above", 20); p.top(); text = t.watch.until("Known from its bootloader", 20); check("RAK4631 or RAK3401" not in text, "the next time it is not asked about")
 
 
 def an_answer_is_remembered(t):

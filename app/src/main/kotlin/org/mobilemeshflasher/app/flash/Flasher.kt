@@ -29,6 +29,7 @@ import org.mobilemeshflasher.app.node.NodeMemory
 import org.mobilemeshflasher.app.online.Downloads
 import org.mobilemeshflasher.app.usb.Foreground
 import org.mobilemeshflasher.app.usb.UsbAccess
+import org.mobilemeshflasher.app.usb.asLost
 import org.mobilemeshflasher.core.Assessment
 import org.mobilemeshflasher.core.Board
 import org.mobilemeshflasher.core.BoardChoice
@@ -382,7 +383,7 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
                     e is StoppedException || e is CancellationException ->
                         if (tracker.hasWritten) "Stopped part-way. The board has only part of the new firmware, so it will not start until it is flashed again." else "Stopped before anything was written."
                     e is FlashException -> e.message ?: "It did not work."
-                    else -> "The connection to the board was lost (${e.message ?: e.javaClass.simpleName}). If the cable came loose, plug it back in and try again." +
+                    else -> "The connection to the board was lost (${e.asLost()}). If the cable came loose, plug it back in and try again." +
                         if (tracker.hasWritten) " The board has only part of the new firmware until then." else ""
                 }
                 log.add("FAILED: $why")

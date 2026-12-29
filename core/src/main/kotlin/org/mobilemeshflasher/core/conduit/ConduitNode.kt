@@ -5,6 +5,7 @@ import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.SerialLink
 import org.mobilemeshflasher.core.meshcore.MeshCli
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
+import org.mobilemeshflasher.core.meshcore.RegionCode
 import org.mobilemeshflasher.core.nrf.MiniJson
 
 /** What a Conduit says it is, in answer to `info`; [fault] is what is wrong with the board, if it reports anything. */
@@ -29,7 +30,8 @@ data class ConduitSetup(
         return when {
             name.isBlank() -> "Give it a name."
             size(name) > 31 -> "The name can be at most 31 bytes (emoji count for several)."
-            !REGION.matches(region) -> "Fill in the region code: the three letters of the nearest airport, such as DEN."
+            region.isBlank() -> "Fill in the region code: the three letters of the nearest airport, such as DEN, or your area's own code."
+            RegionCode.problemWith(region) != null -> RegionCode.problemWith(region)
             network.isBlank() -> "Fill in the name of the Wi-Fi network. A Conduit needs one."
             size(network) > 31 -> "The Wi-Fi name can be at most 31 bytes."
             networkPassword != null && networkPassword.isNotEmpty() && size(networkPassword) !in 8..63 -> "The Wi-Fi password must be 8 to 63 characters long, or empty for an open network."
@@ -49,7 +51,6 @@ data class ConduitSetup(
     companion object {
         /** The admin password of a new Conduit (ADMIN_PASSWORD in its build settings). */
         const val FIRST_PASSWORD = "changeme"
-        val REGION = Regex("[A-Z0-9-]{3,7}")
     }
 }
 
@@ -115,7 +116,7 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
     }
 
     fun read(): ConduitSetup = ConduitSetup(
-        name = get("name").orEmpty(), region = get("mqtt.iata").orEmpty().let { if (it.startsWith("(") || it == "XXX") "" else it },
+        name = get("name").orEmpty(), region = regionIn(get("mqtt.iata")),
         radio = MeshCoreFields.normaliseRadio(get("radio").orEmpty()), power = get("tx")?.toIntOrNull(), network = get("wifi.ssid").orEmpty().let { if (it.startsWith("(")) "" else it },
         latitude = place("lat"), longitude = place("lon"),
     )
@@ -134,20 +135,21 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
 
     /**
      * Writes [w], all but the Wi-Fi, and reads it back. [now] is the time in
-     * seconds since 1970. [step] is told what is being done.
+     * seconds since 1970. [step] is told what is being done. Of one that has been set up before, [held] is what it has:
+     * only what differs is sent, since some of it has a Conduit start its connections over.
      */
-    fun write(w: ConduitSetup, now: Long, step: (String) -> Unit = {}) {
+    fun write(w: ConduitSetup, now: Long, held: ConduitSetup? = null, step: (String) -> Unit = {}) {
         val radio = MeshCoreFields.normaliseRadio(w.radio)
         step("Radio and region")
-        set("region code", "set mqtt.iata ${w.region}")
-        set("radio settings", "set radio $radio")
+        if (w.region != held?.region) set("region code", "set mqtt.iata ${w.region}")
+        if (radio != held?.radio) set("radio settings", "set radio $radio")
         w.dutyPercent?.let { set("transmit time limit", "set dutycycle $it") }
-        w.power?.let { set("transmit power", "set tx $it") }
+        w.power?.takeIf { it != held?.power }?.let { set("transmit power", "set tx $it") }
         step("Name and password")
-        set("name", "set name ${w.name}")
+        if (w.name != held?.name) set("name", "set name ${w.name}")
         w.password?.let { set("admin password", "password $it") }
-        set("reporting of what it sends", "set mqtt.tx on")
-        if (w.latitude.isNotBlank()) { set("latitude", "set lat ${w.latitude}"); set("longitude", "set lon ${w.longitude}") }
+        if (held == null) set("reporting of what it sends", "set mqtt.tx on")
+        if (w.latitude.isNotBlank() && !(near(held?.latitude.orEmpty(), w.latitude) && near(held?.longitude.orEmpty(), w.longitude))) { set("latitude", "set lat ${w.latitude}"); set("longitude", "set lon ${w.longitude}") }
         ask("time $now")                                                               // it never sets its clock back, and has its own time once online: no answer matters
         step("Reading it back")
         val got = read()
@@ -160,12 +162,17 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
     /** It keeps places in more digits than it prints. */
     private fun near(a: String, b: String) = Math.abs((a.toDoubleOrNull() ?: 0.0) - (b.toDoubleOrNull() ?: 0.0)) < 0.0001
 
-    /** Gives it the network of [w] and has it join. */
-    fun join(w: ConduitSetup) {
+    /** Gives it the network of [w] and has it join. For one that is not on a network yet; one that is takes it up with a restart, see [giveWifi]. */
+    fun join(w: ConduitSetup) { giveWifi(w); rejoin() }
+
+    /**
+     * Gives it the network of [w], to use from its next start. On a real board that was online already, having it change networks
+     * as it ran was followed within seconds by the board leaving USB (2026-12-28).
+     */
+    fun giveWifi(w: ConduitSetup) {
         set("Wi-Fi name", "set wifi.ssid ${w.network}")
         w.networkPassword?.let { set("Wi-Fi password", "set wifi.pwd $it") }
         if (get("wifi.ssid") != w.network) throw FlashException("The Conduit does not have the Wi-Fi name it was sent. Write again.")
-        rejoin()
     }
 
     private fun rejoin() = set("Wi-Fi connection", "wifi.reconnect")
@@ -200,14 +207,20 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
 
     fun restart() = cli.sendBlind("reboot")
 
-    private companion object {
-        val CODE = Regex("""pairing code: ([A-Z0-9]{6})\b""")
-        val INFO = Regex("""\{"hw_tag":[^\r\n]*\}""")
+    /** Why it last started, in its own words: "Reset: Brownout; Shutdown: Unknown". Null if it will not say. */
+    fun whyStarted(): String? = get("pwrmgt.bootreason")?.trim()?.ifEmpty { null }
+
+    companion object {
+        /** The region code in what a Conduit answers when asked for it; empty if it has yet to be given one, and so to be set up. */
+        fun regionIn(answer: String?): String = answer.orEmpty().trim().let { if (it.startsWith("(") || it == "XXX") "" else it }
+
+        private val CODE = Regex("""pairing code: ([A-Z0-9]{6})\b""")
+        private val INFO = Regex("""\{"hw_tag":[^\r\n]*\}""")
         /** The settings whose refusals can be quoted without telling who, where or how to get in. */
-        val OPEN = setOf("radio settings", "transmit time limit", "transmit power", "reporting of what it sends", "Wi-Fi connection")
-        val REFUSAL = Regex("""^\(?(err|unknown|\?\?)""", RegexOption.IGNORE_CASE)
+        private val OPEN = setOf("radio settings", "transmit time limit", "transmit power", "reporting of what it sends", "Wi-Fi connection")
+        private val REFUSAL = Regex("""^\(?(err|unknown|\?\?)""", RegexOption.IGNORE_CASE)
         // the radio's reasons for not being connected (esp_wifi_types.h) that mean the name, or the password, is wrong
-        val NO_NETWORK = setOf(39, 201)
-        val NOT_LET_IN = setOf(2, 15, 202, 204)
+        private val NO_NETWORK = setOf(39, 201)
+        private val NOT_LET_IN = setOf(2, 15, 202, 204)
     }
 }

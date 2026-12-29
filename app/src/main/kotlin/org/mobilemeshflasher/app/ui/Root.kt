@@ -199,8 +199,8 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                 Place.CONDUIT -> {
                     val s by conduit.state.collectAsStateWithLifecycle()
                     val lines by conduit.log.lines.collectAsStateWithLifecycle()
-                    ConduitScreen(s, conduit, lines, ConduitActions({ mapFor = Place.CONDUIT; goOnline(Place.MAP) }, { context.browse(it) }, { label, text -> context.copy(label, text) },
-                        { context.copy("Log", conduit.log.toShare()) }, { context.share("Mobile Mesh Flasher Conduit log", conduit.log.toShare()) })) { go(Place.FLASH) }
+                    ConduitScreen(s, conduit, lines, ConduitActions({ mapFor = Place.CONDUIT; goOnline(Place.MAP) }, { go(Place.NODE); node.connect() }, { context.browse(it) }, { label, text -> context.copy(label, text) },
+                        { conduit.askSite(); if (!online) wantsOnline = Place.CONDUIT }, { context.copy("Log", conduit.log.toShare()) }, { context.share("Mobile Mesh Flasher Conduit log", conduit.log.toShare()) })) { go(Place.FLASH) }
                 }
                 Place.REPORTING -> {
                     val s by reporting.state.collectAsStateWithLifecycle()
@@ -270,7 +270,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
 
     // ---- questions and messages --------------------------------------------------------------------------
 
-    wantsOnline?.let { to -> AskOnline({ app.web.allow(true); wantsOnline = null; if (to == Place.MAP) place = to else if (to != Place.FLASH) go(to) }, { wantsOnline = null }) }
+    wantsOnline?.let { to -> AskOnline({ app.web.allow(true); wantsOnline = null; if (to == Place.MAP) place = to else if (to != Place.FLASH && to != place) go(to) }, { wantsOnline = null }) }
     if (confirming && run == null) ConfirmFlash(a, { confirming = false; flasher.flash() }, { confirming = false })
     if (driveHowTo) DriveHowTo(a, flasher::askPicoForDrive, { drive -> driveHowTo = false; pickDrive.launch(drive?.start) }, { driveHowTo = false })
     drive?.let { (uri, info, warning) -> ConfirmDrive(a, info, warning, { drive = null; flasher.copyToDrive(uri) }, { drive = null }) }

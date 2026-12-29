@@ -114,7 +114,8 @@ object FirmwareFeed {
             .map { (f, m, _) ->
                 val (word, role, variant) = m
                 Offer(Publisher.ZEPHCORE, if (role == "repeater") FirmwareRole.REPEATER else FirmwareRole.COMPANION, if (variant.isEmpty()) word else "$word $variant",
-                    FirmwareName.parse("${word}_repeater.zip").board.takeIf { variant.isEmpty() }, VERSION.find(release.tag)?.value ?: release.tag, release.published, f)
+                    FirmwareName.parse("${word}_repeater.zip").board.takeIf { variant.isEmpty() }, VERSION.find(release.tag)?.value ?: release.tag, release.published, f,
+                    name = zephCoreVariants[word]?.first, remark = zephCoreVariants[word]?.second)
             }.sortedBy { it.title.lowercase() }
     }
 

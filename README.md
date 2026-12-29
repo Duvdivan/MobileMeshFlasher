@@ -29,7 +29,7 @@ Raspberry Pi Pico boards.
 - **Update nRF52 bootloaders** over the cable.
 - **Set up MeshCore repeaters, room servers and sensors**: every setting in one form, saved to a file to load onto the next one.
 - **Set up observers** too: their Wi-Fi, region code and brokers, whether the reports are getting out, and if not, why.
-- **Install and set up a MeshOMatic Conduit**, up to the code that makes it yours on the site.
+- **Install and set up a MeshOMatic Conduit**, up to the code that makes it yours on the site, and change its settings as a repeater.
 - **Have a Meshtastic node report to a map**: its Wi-Fi, the MQTT server, and which channels it passes on.
 - **Tune power saving** on EasySkyMesh builds: receiver and GPS sleep, the receive amplifier, a low-battery cutoff.
 - **Pick a node's place on a map**, and **make a key that starts as you like**, such as `C0FFEE…`.
@@ -93,7 +93,8 @@ shows its Wi-Fi, region code and brokers.
 
 **For a MeshOMatic Conduit**, take *MeshCore*, *Conduit*. It is installed on an erased board. *Set up this Conduit* asks for
 the radio preset, region code, name and a 2.4 GHz Wi-Fi network, and waits until it is online. Then the app shows its code,
-which you enter on [MeshOMatic](https://map.meshomatic.net) with an account of your own.
+which you enter on [MeshOMatic](https://map.meshomatic.net) with an account of your own. A Conduit is a repeater too: whether
+it repeats, its flood limits, adverts and passwords are in *Node settings*, as for any other.
 
 ### If the board does not show up
 

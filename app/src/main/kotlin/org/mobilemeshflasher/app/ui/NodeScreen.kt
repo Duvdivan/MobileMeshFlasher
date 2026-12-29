@@ -79,11 +79,12 @@ fun NodeScreen(s: NodeState, vm: NodeViewModel, log: List<String>, act: NodeActi
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).page.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
             if (s.connected) {
                 Summary(s, act)
+                if (s.isConduit) OfAConduit(!s.busy && changes.isEmpty(), act.conduit)
                 if (s.firstPassword && changes.none { it.first.key == NewNode.PASSWORD }) PasswordNote { toPassword++ }
                 s.observer?.let { ObserverCard(it, s.readings[ObserverFields.PROBE] == Reading.Value(""), s.busy, vm::checkObserver) }
                 Actions(s, vm, act, { restarting = true }, { keys = true })
                 Form(s, vm, act, toPassword)
-                if (s.observer == null && (s.info?.role == Role.REPEATER || s.info?.role == Role.ROOM_SERVER)) {
+                if (!s.isConduit && s.observer == null && (s.info?.role == Role.REPEATER || s.info?.role == Role.ROOM_SERVER)) {
                     val wifi = s.info.bootloader == null                           // only nRF52 boards, which have no Wi-Fi, report one
                     ObserverInvite("An observer also reports what it hears to MQTT brokers over Wi-Fi. This node's firmware cannot. " +
                         if (wifi) "With observer firmware on it, its Wi-Fi and broker settings appear on this screen." else "It takes observer firmware and a board with Wi-Fi, which means an ESP32 one.", act.observer.takeIf { wifi })
@@ -101,7 +102,7 @@ fun NodeScreen(s: NodeState, vm: NodeViewModel, log: List<String>, act: NodeActi
     }
 
     if (writing) ReviewChanges(s, changes, { restart -> writing = false; vm.write(restart) }, { writing = false })
-    if (keys) IdentityKeys(vm, act, s.connected) { keys = false }
+    if (keys) IdentityKeys(vm, act, s.connected, s.isConduit) { keys = false }
     if (restarting) Sheet("Restart the node?", { restarting = false }, Icon.Power,
         buttons = { SideButton("Cancel", Modifier.weight(1f)) { restarting = false }; MainButton("Restart", Modifier.weight(1f)) { restarting = false; vm.restart() } }) {
         Body(if (changes.isEmpty()) "It is off the air for a few seconds, and is then read again." else "It is off the air for a few seconds, and is then read again. Your ${changes.size} unwritten change${if (changes.size == 1) " stays" else "s stay"} in the form.")
@@ -159,7 +160,7 @@ private fun Summary(s: NodeState, act: NodeActions) = Panel(border = Ink.Green.c
         Badge(Icon.Mesh, Ink.Green)
         Column(Modifier.weight(1f)) {
             Text((s.readings["name"] as? Reading.Value)?.value?.ifEmpty { null } ?: "Unnamed node", Modifier.tag("nodeName"), color = Ink.White, style = MaterialTheme.typography.titleMedium)
-            Small(info.roleText?.replace('_', ' ')?.replaceFirstChar { it.uppercase() } ?: "Role not stated")
+            Small(if (s.isConduit) "MeshOMatic Conduit" else info.roleText?.replace('_', ' ')?.replaceFirstChar { it.uppercase() } ?: "Role not stated")
         }
     }
     Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(7.dp)) {
@@ -173,6 +174,14 @@ private fun Summary(s: NodeState, act: NodeActions) = Panel(border = Ink.Green.c
             }
         }
     }
+}
+
+/** What of a Conduit is not on this screen, and the way there. */
+@Composable
+private fun OfAConduit(enabled: Boolean, onOpen: () -> Unit) = Panel {
+    Body("These are its settings as a repeater. Its region, its Wi-Fi and claiming it on MeshOMatic are in its own setup.", Ink.Muted)
+    SideButton("Conduit setup", Modifier.fillMaxWidth().padding(top = 12.dp).tag("setUpConduit"), Icon.Cloud, enabled, onClick = onOpen)
+    if (!enabled) Small("Write or undo your changes first.", modifier = Modifier.padding(top = 6.dp))
 }
 
 /** Whether an observer's reports are getting out: its Wi-Fi, and each broker it reports to. */

@@ -8,7 +8,7 @@ import time
 
 import flows as f
 import phone as p
-from boards import ConduitSim, EspBoard, MeshCoreNode
+from boards import ConduitSim, EagerlyDeafNode, EspBoard, MeshCoreNode
 from harness import check, run
 from test_screens import retype
 
@@ -134,4 +134,12 @@ def a_conduit_says_its_code_on_its_first_start(t):
     return f"{took:.0f} s"
 
 
-if __name__ == "__main__": run(globals(), "a_conduit_says_its_code_on_its_first_start full_image_over_a_bridge erase_first_on_the_chips_own_port app_only_update app_only_update_after_a_wifi_update app_only_update_on_an_empty_board a_board_whose_firmware_runs_the_port the_wrong_chip the_cable_comes_out flash_that_does_not_hold a_noisy_cable a_cable_too_poor_for_full_speed a_board_that_never_answers a_ch340_board")
+def a_board_just_flashed_is_given_time_to_start(t):
+    """On a real Heltec V4, asking a new ZephCore node about its settings two seconds after it was flashed left it deaf."""
+    n = EagerlyDeafNode(boot=5.0); b = EspBoard(t.bus, "ESP32-S3", 16, "native", MeshCoreNode(board="Heltec V4 OLED")).plug(); t.watch.until("ESP32 board")
+    t.load("ESP32-S3__heltec_v3-merged.bin", "heltec_wifi_lora32_v4-esp32s3-procpu-repeater-e6da09f-merged.bin", "Heltec v4"); b.firmware_after = n
+    f.flash(t.watch, 150); p.tap("^Set up this node$", scroll=True); text = t.watch.until("Load a file|uses a 1-byte path hash|First, its radio settings|connection was lost|takes in nothing", 60)
+    check(n.went_deaf == 0 and "Load a file" in text or "path hash" in text or "First, its" in text, "its settings are read"); check(n.went_deaf == 0, "and nothing was sent to it before it had started")
+
+
+if __name__ == "__main__": run(globals(), "a_board_just_flashed_is_given_time_to_start a_conduit_says_its_code_on_its_first_start full_image_over_a_bridge erase_first_on_the_chips_own_port app_only_update app_only_update_after_a_wifi_update app_only_update_on_an_empty_board a_board_whose_firmware_runs_the_port the_wrong_chip the_cable_comes_out flash_that_does_not_hold a_noisy_cable a_cable_too_poor_for_full_speed a_board_that_never_answers a_ch340_board")

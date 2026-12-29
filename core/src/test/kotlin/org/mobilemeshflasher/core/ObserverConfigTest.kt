@@ -137,7 +137,7 @@ class ObserverConfigTest {
 
     @Test fun `the rules are the firmware's`() {
         fun problem(key: String, value: String) = MeshCoreFields.byKey(key)!!.let { it.problemWith(it.normalise(value)) }
-        assertNull(problem("mqtt.iata", "den")); assertNotNull(problem("mqtt.iata", "DEN1")); assertNotNull(problem("mqtt.iata", "B-I"))
+        assertNull(problem("mqtt.iata", "den")); for (own in listOf("TX-EAST", "DEN1", "XYZ")) assertNull(problem("mqtt.iata", own), "an area can have a code that is no airport's"); for (bad in listOf("DE", "DENVERCO", "123", "D N", "DÉN")) assertNotNull(problem("mqtt.iata", bad), bad)
         assertNull(problem("wifi.ssid", "x".repeat(31))); assertNotNull(problem("wifi.ssid", "x".repeat(32)))
         assertNull(problem("wifi.pwd", "x".repeat(63))); assertNotNull(problem("wifi.pwd", "x".repeat(64)))
         assertNull(problem("mqtt.owner", "aB".repeat(32))); assertNotNull(problem("mqtt.owner", "aB".repeat(16)))

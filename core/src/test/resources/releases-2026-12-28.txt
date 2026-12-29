@@ -448,6 +448,14 @@ heltec_wifi_lora32_v4-esp32s3-procpu-companion-e6da09f-merged.bin	1094012
 heltec_wifi_lora32_v4-esp32s3-procpu-companion-e6da09f-update.bin	1028476
 heltec_wifi_lora32_v4-esp32s3-procpu-repeater-e6da09f-merged.bin	952620
 heltec_wifi_lora32_v4-esp32s3-procpu-repeater-e6da09f-update.bin	887084
+heltec_wifi_lora32_v43-esp32s3-procpu-companion-e6da09f-merged.bin	1094124
+heltec_wifi_lora32_v43-esp32s3-procpu-companion-e6da09f-update.bin	1028588
+heltec_wifi_lora32_v43-esp32s3-procpu-repeater-e6da09f-merged.bin	952716
+heltec_wifi_lora32_v43-esp32s3-procpu-repeater-e6da09f-update.bin	887180
+heltec_wifi_lora32_v4_r8-esp32s3-procpu-companion-e6da09f-merged.bin	1093212
+heltec_wifi_lora32_v4_r8-esp32s3-procpu-companion-e6da09f-update.bin	1027676
+heltec_wifi_lora32_v4_r8-esp32s3-procpu-repeater-e6da09f-merged.bin	952012
+heltec_wifi_lora32_v4_r8-esp32s3-procpu-repeater-e6da09f-update.bin	886476
 kite-network-logo-bright.svg	4235
 kite-network-logo-dark.svg	4149
 kite-network-logo-thick-bright.svg	4151

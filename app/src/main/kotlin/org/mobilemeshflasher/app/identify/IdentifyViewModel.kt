@@ -13,11 +13,13 @@ import org.mobilemeshflasher.app.App
 import org.mobilemeshflasher.app.flash.EspConnector
 import org.mobilemeshflasher.app.usb.FirmwareTalk
 import org.mobilemeshflasher.app.usb.Running
+import org.mobilemeshflasher.app.usb.asLost
 import org.mobilemeshflasher.core.Board
 import org.mobilemeshflasher.core.BoardGuide
 import org.mobilemeshflasher.core.Boards
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.UsbBoard
+import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.esp.EspChip
 import org.mobilemeshflasher.core.meshcore.MeshCli
 import org.mobilemeshflasher.core.meshtastic.MeshtasticHardware
@@ -79,7 +81,7 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(trouble = e.message ?: e.javaClass.simpleName) }
+                _state.update { it.copy(trouble = if (e is FlashException) e.message else "The connection was lost: ${e.asLost()}. Try again.") }
             } finally {
                 _state.update { it.copy(busy = null) }
             }
@@ -96,6 +98,7 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
     fun readChip() = run("Reading the chip…") {
         EspConnector(usb) {}.connect().use { session ->
             val id = session.loader.identify()
+            usb.restarted(session.board.path)
             val flashMb = id.flashBytes?.let { (it shr 20).toInt() }
             // a board that had to restart into its bootloader shows the chip's port now, not the one it is known by
             val usbId = session.board.usbId
@@ -108,17 +111,17 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks the firmware on the board what it was built for. Nothing on the node changes. */
     fun askFirmware() = run("Asking the firmware…") {
-        val (link, _) = usb.openForText()
+        val (link, board) = usb.openForText()
         val said = link.use {
-            when (val running = FirmwareTalk.identify(it)) {
+            when (val running = FirmwareTalk.identifyOrWake(usb, it, board, restarted = false) {}) {
                 is Running.CommandLine -> {
-                    val board = (running.cli.send("board") as? MeshCli.Reply.Text)?.text
+                    val builtFor = (running.cli.send("board") as? MeshCli.Reply.Text)?.text
                     val version = (running.cli.send("ver") as? MeshCli.Reply.Text)?.text
-                    meshCore("MeshCore", board, version)
+                    meshCore("MeshCore", builtFor, version)
                 }
                 is Running.Companion -> meshCore("MeshCore companion firmware", running.info.board, running.info.version)
                 is Running.Meshtastic -> MeshtasticHardware.find(running.info).boards.let { FirmwareAnswer(MeshtasticHardware.describe(running.info), it.firstOrNull()?.label, it) }
-                is Running.Conduit -> (running.cli.send("board") as? MeshCli.Reply.Text)?.text.let { board -> FirmwareAnswer("The board is a MeshOMatic Conduit, built for “${running.hardware}”.", board, Boards.named(board)) }
+                is Running.Conduit -> (running.cli.send("board") as? MeshCli.Reply.Text)?.text.let { words -> FirmwareAnswer("The board is a MeshOMatic Conduit, built for “${running.hardware}”.", words, Boards.named(words)) }
                 Running.Silent -> null
             }
         }

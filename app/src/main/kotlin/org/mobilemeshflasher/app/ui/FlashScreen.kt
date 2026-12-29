@@ -85,7 +85,7 @@ fun FlashScreen(a: Assessment, reading: Reading?, bundle: BundleState?, log: Lis
                 FirmwareCard(a, reading, bundle, act.firmware)
                 LogPanel(log, act.copyLog, act.shareLog)
                 Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-                    ToggleRow("Use the internet", if (online) "For downloading firmware and for the map" else "Off. Only downloading firmware and the map need it", online, Modifier.tag("online"), Icon.Cloud, onChange = act.online)
+                    ToggleRow("Use the internet", if (online) "For firmware, the map, and how a Conduit stands on its site" else "Off. Only firmware downloads, the map and asking about a Conduit need it", online, Modifier.tag("online"), Icon.Cloud, onChange = act.online)
                 }
                 About(act.repo)
             }

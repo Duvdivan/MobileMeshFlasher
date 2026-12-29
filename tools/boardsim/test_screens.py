@@ -11,7 +11,7 @@ import zipfile
 
 import flows as f
 import phone as p
-from boards import ConduitSim, EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode, ReportingNode, pb_get
+from boards import ConduitSim, EagerlyDeafNode, EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode, ReportingNode, pb_get
 from harness import SHOTS, check, run
 
 
@@ -36,12 +36,19 @@ def scroll_to(pattern):
 
 def retype(field, text):
     """Replaces what is in a field."""
-    p.press(field, scroll=True); time.sleep(0.3)
+    def box():
+        """The part that is typed in: what is marked has its name and a hint around it."""
+        for _ in range(8):                                                        # the page moves when the keyboard comes and goes
+            nodes = p.screen(); whole = p.by(field, nodes)
+            edit = whole and next((n for n in nodes if n.cls == "EditText" and whole.box[1] <= n.middle[1] <= whole.box[3] and whole.box[0] <= n.middle[0] <= whole.box[2]), None)
+            if edit: return edit
+            time.sleep(0.25)
+    p.press(field, scroll=True); time.sleep(0.3); b = box(); check(b is not None, f"{field} can be typed in"); p.tap_at(*b.middle); time.sleep(0.25)
     for _ in range(2): p.adb("shell", "input keyevent --longpress 123; input keyevent " + " ".join(["67"] * 34))
     if text: p.adb("shell", "input text " + text.replace(" ", "%s")); time.sleep(0.3)
     p.adb("shell", "input keyevent 111"); time.sleep(0.3)
     if "mInputShown=true" in p.adb("shell", "dumpsys input_method"): p.back()               # the keyboard for numbers does not go by itself
-    p.still(3); held = p.by(field); check(held is None or not text or text.lower() in (held.text or text).lower(), f"{text!r} was typed into {field}, which holds {held and held.text!r}")
+    p.still(3); held = box(); check(held is None or text.lower() in held.text.lower(), f"{text!r} was typed into {field}, which holds {held and held.text!r}")
 
 
 # ---- node settings ----
@@ -231,9 +238,9 @@ def stopping_a_long_search(t):
 
 def nothing_goes_online_unasked(t):
     text = p.words(); check("Use at your own risk" in text, "the main screen")
-    p.press("download", scroll=True); text = p.wait_for("Let the app use the internet"); check("GitHub" in text and "OpenStreetMap" in text and "Nothing about you" in text, "it says what for, and with whom"); p.tap("^Not now$", scroll=False)
-    check("STEP 1" in p.words() or "STEP 2" in p.words(), "no is no"); p.press("online", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); p.wait_for("For downloading firmware and for the map")
-    p.press("online", scroll=True); p.wait_for("Off. Only downloading"); p.top(); p.press("download", scroll=True); p.wait_for("Let the app use the internet")          # taken back, so it asks again
+    p.press("download", scroll=True); text = p.wait_for("Let the app use the internet"); check("GitHub" in text and "OpenStreetMap" in text and "Conduit's public key" in text and "Nothing else about you" in text, "it says what for, and with whom"); p.tap("^Not now$", scroll=False)
+    check("STEP 1" in p.words() or "STEP 2" in p.words(), "no is no"); p.press("online", scroll=True); p.wait_for("Let the app use the internet"); p.press("allowOnline"); p.wait_for("For firmware, the map")
+    p.press("online", scroll=True); p.wait_for("Off. Only firmware"); p.top(); p.press("download", scroll=True); p.wait_for("Let the app use the internet")          # taken back, so it asks again
 
 
 def a_place_is_picked_on_the_map(t):
@@ -297,7 +304,7 @@ def a_managed_meshtastic_node_is_left_alone(t):
 # ---- a MeshOMatic Conduit ----
 
 def a_conduit_is_set_up_and_ready_to_claim(t):
-    n = ConduitSim(stalls={"time ": 10}); b = EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("Set up this Conduit", 60); check("It has a setup of its own" in text, "node settings knows a Conduit"); n.told = False; b.press_reset(); p.press("setUpConduit")
+    n = ConduitSim(stalls={"time ": 10}); b = EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("Set up this Conduit", 60); check("yet to be set up" in text, "node settings knows a new Conduit"); n.told = False; b.press_reset(); p.press("setUpConduit")
     t.watch.until("New: fill in", 90); p.press("write"); text = p.wait_for("Something needs filling in"); check("region" in text.lower() or "radio" in text.lower(), "an empty form is not written"); p.tap("^Back to the form$", scroll=False); check(not [c for c in n.commands if c.startswith("set ")], "and nothing has been sent"); p.shot(os.path.join(SHOTS, "conduit-form.png"))
     p.press("preset", scroll=True); time.sleep(0.6); p.tap("^(USA / Canada.*|Canada)$", scroll=True); time.sleep(0.4); retype("region", "den"); retype("name", "Garage"); retype("password", "hill7top"); retype("lat", "48.8584"); retype("lon", "2.2945"); retype("ssid", "Bran"); retype("psk", "wrong horse")
     p.press("write"); text = t.watch.until("cannot find that Wi-Fi", 120); check("Everything else is written" in text and n.settings["mqtt.iata"] == "DEN", "it is slow to answer and the network is mistyped: only the network is complained of"); retype("ssid", "Barn")
@@ -305,7 +312,35 @@ def a_conduit_is_set_up_and_ready_to_claim(t):
     retype("psk", "correct horse"); p.press("write"); text = t.watch.until("Last step: make it yours", 120); p.shot(os.path.join(SHOTS, "conduit-claim.png")); check("K7Q 2ZP" in text, "its code was caught while it started, and is shown"); check("192.168.1.57" in text and "Garage is online" in text, "it is online")
     check((n.settings["radio"], n.settings["mqtt.iata"], n.settings["name"], n.password, n.settings["mqtt.tx"]) == ("910.525,62.5,7,5", "DEN", "Garage", "hill7top", "on"), "it has everything"); check("reboot" in n.commands and not [c for c in n.commands if c.startswith("!!")], "it was restarted, and no secret was asked for")
     p.tap("^Log$"); time.sleep(0.6); text = p.words(); check(not any(x in text.split("Log")[-1] for x in ("Barn", "Bran", "horse", "hill7top", "48.8", "2.29", "K7Q")), "the log names no network, password, place or code")
-    p.back(); p.wait_for("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("Set up this Conduit", 60); p.press("setUpConduit"); t.watch.until("Write it and go online", 90); n.told = True; p.press("write"); text = t.watch.until("Last step: make it yours", 150); check("K7Q 2ZP" in text, "the code is still known, though the board said it only once"); check("claimed it already" in text, "and it may have been claimed since")
+    p.back(); p.wait_for("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("Load a file", 60); p.press("setUpConduit", scroll=True); t.watch.until("Write it and go online", 90); n.told = True; n.commands.clear(); p.press("write"); text = t.watch.until("Last step: make it yours", 150); check("K7Q 2ZP" in text, "the code is still known, though the board said it only once"); check("claimed it already" in text, "and it may have been claimed since")
+    check(not [c for c in n.commands if c.startswith(("set ", "password ", "reboot", "wifi.reconnect"))], "with nothing changed, nothing was sent and it was not restarted")
+
+
+def in_use(**more):
+    """A Conduit that has been set up."""
+    n = ConduitSim(**more); n.told = True; n.wifi_password = "correct horse"; n.settings |= {"mqtt.iata": "DEN", "wifi.ssid": "Barn", "name": "Garage", "radio": "910.525,62.5,7,5"}
+    return n
+
+
+def a_conduit_is_changed_as_a_repeater(t):
+    n = in_use(); EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("Load a file", 60)
+    check("MeshOMatic Conduit" in text and "Garage" in text, "it is named for what it is"); check("1-byte path hash" not in text and "First, its radio" not in text, "it is not taken for a new node, nor advised on what the site decides"); p.shot(os.path.join(SHOTS, "conduit-repeater.png"))
+    scroll_to("^Routing"); p.tap("^Routing", scroll=True); time.sleep(0.6); page = p.words(); p.swipe(500); page += p.words(); check("Let MeshOMatic choose the path hash size" in page and "Path hash size" not in page.replace("path hash size", ""), "the site chooses its path hash size"); p.press("repeat", scroll=True); time.sleep(0.4)
+    retype("flood.max", "12"); whole = p.words(); check("Broker" not in whole, "its brokers are not here"); p.tap("Review 2 changes", scroll=False); p.wait_for("Write to the node"); p.press("write"); t.watch.until("Written and read back", 40)
+    check((n.settings["repeat"], n.settings["flood.max"]) == ("off", "12"), "the node has both"); check(not [c for c in n.commands if c.startswith(("set mqtt", "set wifi", "!!"))], "and nothing of its reporting was touched")
+    p.top(); p.press("setUpConduit", scroll=True); t.watch.until("Write it and go online", 90); p.press("asRepeater", scroll=True); t.watch.until("Load a file", 60)
+
+
+def a_conduit_that_falls_over_is_waited_for(t):
+    """On a real board that was online, writing its settings again ended in the board leaving USB."""
+    n = in_use(boot=2.0); b = EspBoard(t.bus, "ESP32-S3", 16, "firmware", n, usb_name="heltec_wifi_lora_32 v4 (16 MB FLASH, 2 MB PSRAM) - TinyUSB CDC").plug(); n.crash = lambda: b._replug("off"); n.falls_over = ["set mqtt.iata"]
+    t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("Load a file", 60); p.press("setUpConduit", scroll=True); t.watch.until("Write it and go online", 90); retype("region", "co-east"); retype("name", "Barn roof")
+    p.press("write"); text = t.watch.until("Barn roof is online", 120, never="connection was lost"); check((n.settings["mqtt.iata"], n.settings["name"]) == ("CO-EAST", "Barn roof"), "it has everything, though it went away part-way")
+    p.tap("^Log$", scroll=True); time.sleep(0.6); text = p.words(); check("left USB, or restarted" in text and "Reset: Brownout" in text, "the log says what happened, and the board's reason"); check("CO-EAST" not in text and "Barn roof" not in text.split("Log")[-1], "and names nothing private")
+
+
+def a_deaf_board_is_woken(t):
+    n = EagerlyDeafNode(deaf=True, boot=2.0); EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("Load a file|uses a 1-byte path hash|takes in nothing that", 90); check("takes in nothing that" not in text, "it was brought round, and read"); check(n.went_deaf == 0, "and not set off again")
 
 
 # ---- console ----
@@ -464,4 +499,4 @@ def stopping_part_way(t):
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
 
 
-if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to a_mesh_on_spreading_factor_ten a_new_node_is_taken_through_its_first_steps a_node_in_use_is_not_taken_for_a_new_one an_nrf52_node an_observer_that_starts_slowly a_broker_is_looked_into_and_changed an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found a_meshtastic_node_reports_to_a_map a_meshtastic_board_without_wifi_uses_a_phone a_managed_meshtastic_node_is_left_alone a_conduit_is_set_up_and_ready_to_claim the_console the_guide_reads_the_chip_and_hands_over_the_board the_board_the_firmware_names_comes_first the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to a_mesh_on_spreading_factor_ten a_new_node_is_taken_through_its_first_steps a_node_in_use_is_not_taken_for_a_new_one an_nrf52_node an_observer_that_starts_slowly a_broker_is_looked_into_and_changed an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found a_meshtastic_node_reports_to_a_map a_meshtastic_board_without_wifi_uses_a_phone a_managed_meshtastic_node_is_left_alone a_conduit_is_set_up_and_ready_to_claim a_conduit_is_changed_as_a_repeater a_conduit_that_falls_over_is_waited_for a_deaf_board_is_woken the_console the_guide_reads_the_chip_and_hands_over_the_board the_board_the_firmware_names_comes_first the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")

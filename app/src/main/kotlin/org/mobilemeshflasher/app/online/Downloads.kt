@@ -18,6 +18,7 @@ import org.mobilemeshflasher.core.FirmwareFeed
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.Offer
 import org.mobilemeshflasher.core.conduit.ConduitCatalog
+import org.mobilemeshflasher.core.conduit.ConduitClaim
 import org.mobilemeshflasher.core.conduit.ConduitFeed
 import org.mobilemeshflasher.core.conduit.ConduitPreset
 import org.mobilemeshflasher.core.offer
@@ -96,6 +97,9 @@ class Downloads(context: Context, private val web: Web) {
     /** What MeshOMatic says about Conduits: the boards, their limits, and what it wants read first. Asked for once. Call off the main thread. */
     fun conduits(): ConduitCatalog = conduitList ?: ConduitFeed.catalog(String(web.get(ConduitFeed.CATALOG, staleWillDo = true), Charsets.UTF_8)).also { conduitList = it }
     fun conduitPresets(): List<ConduitPreset> = ConduitFeed.presets(String(web.get(ConduitFeed.PRESETS, staleWillDo = true), Charsets.UTF_8))
+
+    /** Whether MeshOMatic has heard from the Conduit with [publicKey], and whether it has an owner yet. Null for an answer that makes no sense. Only when the person asks: it tells the site which Conduit it is about. */
+    fun conduitClaim(publicKey: String): ConduitClaim? = ConduitFeed.claim(String(web.get(ConduitFeed.claimUrl(publicKey), headers = mapOf("Cache-Control" to "no-cache")), Charsets.UTF_8))
 
     /** A Conduit comes in pieces, each checked against the sum the site lists for it. */
     private fun conduit(offer: Offer, progress: (Long, Long) -> Unit): Fetched {

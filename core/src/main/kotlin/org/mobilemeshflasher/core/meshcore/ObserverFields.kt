@@ -32,16 +32,14 @@ object ObserverFields {
     /** "(not set)" and "(default: ...)", as the node says for some blanks, are blanks. */
     private fun blank(value: String): String = value.trim().let { if (it.startsWith("(not set") || it.startsWith("(default")) "" else it }
 
-    private fun region(value: String): String? = if (value.length != 3 || value.any { it !in 'A'..'Z' && it !in '0'..'9' }) "The region code must be three letters or digits, such as DEN." else null
-
     private fun atMost(limit: Int, what: String): (String) -> String? = { if (it.toByteArray(Charsets.UTF_8).size > limit) "$what can be at most $limit bytes." else null }
 
     /** The settings of an observer whose firmware offers [brokers]. */
     fun with(brokers: List<String>): List<ConfigField> = buildList {
         add(ConfigField(PROBE, "Wi-Fi name", WIFI, hint = "a 2.4\u00A0GHz network; most of these boards cannot use 5\u00A0GHz", rebootToApply = true, normalise = { it }, personal = true, check = atMost(31, "The Wi-Fi name")))
         add(ConfigField("wifi.pwd", "Wi-Fi password", WIFI, FieldKind.SECRET, readCommand = null, rebootToApply = true, normalise = { it }, check = atMost(63, "The Wi-Fi password")))
-        add(ConfigField("mqtt.iata", "Region code", REPORTS, personal = true, hint = "the three-letter code of the nearest airport. Nearly every broker needs it, and some, such as MeshOMatic, only take a real airport's",
-            normalise = { it.trim().uppercase() }, check = ::region))
+        add(ConfigField("mqtt.iata", "Region code", REPORTS, personal = true, hint = "the nearest airport's three letters, or your area's own code. Some brokers, such as MeshOMatic, only take codes they know",
+            normalise = { it.trim().uppercase() }, check = RegionCode::problemWith))
         for (n in 1..SLOTS) {
             add(ConfigField("mqtt$n.preset", "Broker $n", REPORTS, FieldKind.CHOICE, listOf(NONE) + brokers.filter { it != NONE && it != CUSTOM } + CUSTOM,
                 meanings = mapOf(NONE to "None", CUSTOM to "Another, by its address") + brokers.filter { it != NONE && it != CUSTOM }.associateWith { Brokers.named(it)?.title ?: it }))
@@ -51,7 +49,7 @@ object ObserverFields {
             add(ConfigField("mqtt$n.username", "Broker $n: user name", REPORTS, normalise = ::blank, personal = true, check = atMost(31, "The user name")))
             add(ConfigField("mqtt$n.password", "Broker $n: password", REPORTS, FieldKind.SECRET, readCommand = null, check = atMost(63, "The password")))
             add(ConfigField("mqtt$n.token", "Broker $n: token", REPORTS, FieldKind.SECRET, readCommand = null, check = atMost(47, "The token")))
-            add(ConfigField("mqtt$n.iata", "Broker $n: its own region code", REPORTS, personal = true, hint = "only if this broker should get another code than the rest", normalise = { blank(it).uppercase() }, check = ::region))
+            add(ConfigField("mqtt$n.iata", "Broker $n: its own region code", REPORTS, personal = true, hint = "only if this broker should get another code than the rest", normalise = { blank(it).uppercase() }, check = RegionCode::problemWith))
             add(ConfigField("mqtt$n.topic", "Broker $n: topic", REPORTS, hint = "blank for the usual one, meshcore/{iata}/{device}/{type}", normalise = ::blank, check = atMost(95, "The topic")))
         }
         add(ConfigField("mqtt.rx", "Report what it hears", REPORTS, FieldKind.CHOICE, listOf("on", "off")))

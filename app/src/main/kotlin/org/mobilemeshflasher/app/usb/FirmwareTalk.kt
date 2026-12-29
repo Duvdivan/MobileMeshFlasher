@@ -1,7 +1,12 @@
 package org.mobilemeshflasher.app.usb
 
+import com.hoho.android.usbserial.driver.SerialTimeoutException
+import org.mobilemeshflasher.core.EspPort
+import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.SerialLink
+import org.mobilemeshflasher.core.UsbBoard
 import org.mobilemeshflasher.core.conduit.ConduitNode
+import org.mobilemeshflasher.core.esp.EspRomLoader
 import org.mobilemeshflasher.core.meshcore.CompanionInfo
 import org.mobilemeshflasher.core.meshcore.CompanionSerial
 import org.mobilemeshflasher.core.meshcore.MeshCli
@@ -38,6 +43,27 @@ object FirmwareTalk {
         if (cli.isPresent(attempts = 2, afterOthers = true)) return which(link, cli)
         return Running.Silent
     }
+
+    /**
+     * As [identify], for a board that may take in nothing at all: ZephCore up to 1.19.1 is so once it was sent something while it
+     * started, and stays so through a restart. What cures it is a visit to the chip's bootloader, which empties the port. Nothing
+     * is written there, and the board's firmware starts again afterwards.
+     */
+    fun identifyOrWake(usb: UsbAccess, link: UsbSerialLink, board: UsbBoard, restarted: Boolean, log: (String) -> Unit): Running {
+        try {
+            return identify(link, restarted)
+        } catch (e: SerialTimeoutException) {
+            log(e.forLog())
+            if (board.espPort != EspPort.CHIP) throw FlashException(DEAF)
+        }
+        log("Restarting it by way of its bootloader, which clears its USB port.")
+        EspRomLoader(link, nativeUsb = true, log = log).run { connect(attempts = 2); identify() }
+        usb.restarted(board.path)
+        link.quietUntil(usb.startingUntil(board.path))
+        return try { identify(link) } catch (e: SerialTimeoutException) { throw FlashException(DEAF) }
+    }
+
+    private const val DEAF = "The board is on USB, but takes in nothing that is sent to it. Unplug it, plug it back in, give it ten seconds to start, then connect again. If it still does not listen, its firmware may have stopped, or may not be for this board."
 
     /** A Conduit is told from MeshCore's own firmware by a command only it has. */
     private fun which(link: SerialLink, cli: MeshCli): Running = ConduitNode(link).await(0)?.let { Running.Conduit(cli, it.hardware) } ?: Running.CommandLine(cli)

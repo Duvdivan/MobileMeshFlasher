@@ -23,8 +23,8 @@ android {
         applicationId = "org.mobilemeshflasher.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 230
-        versionName = "2.3.0"
+        versionCode = 240
+        versionName = "2.4.0"
         // How the app introduces itself to web servers. Empty means by its own name and version; a test build can say otherwise.
         buildConfigField("String", "WEB_AGENT", "\"${findProperty("webAgent") ?: ""}\"")
     }

@@ -52,12 +52,24 @@ class ConduitCatalog(
     fun ofHardware(tag: String?): ConduitBoard? = boards.firstOrNull { it.hardware == tag }
 }
 
-/** Reads what MeshOMatic's site says about Conduits: the same public lists its own setup page uses. */
+/** How far a Conduit has got on MeshOMatic's site, where its owner claims it. */
+enum class ConduitClaim {
+    /** The site has not had its code from it yet, and does not take that code until it has. */
+    CODE_NOT_THERE,
+    CODE_THERE,
+    /** It has an owner. The site does not say who, and its code is used up: entering it again is answered as if it were wrong. */
+    CLAIMED,
+}
+
+/** Reads what MeshOMatic's site says about Conduits: the same public lists its own setup page uses, and the answer it gives a Conduit that asks whose it is. */
 object ConduitFeed {
     const val SITE = "https://map.meshomatic.net"
     const val CATALOG = "$SITE/api/conduit-setup/catalog"
     const val PRESETS = "$SITE/api/conduit-setup/presets"
     private const val MOST = 8 * 1024 * 1024
+
+    /** Where to ask about the Conduit with [publicKey]. Conduits ask here themselves, and it takes no account. */
+    fun claimUrl(publicKey: String) = "$SITE/api/conduit/claim-status?pubkey=${publicKey.uppercase()}"
 
     fun partsUrl(board: String, channel: String) = "$SITE/api/conduit-setup/firmware/parts?board=$board&channel=$channel&intent=fresh_install"
 
@@ -93,6 +105,13 @@ object ConduitFeed {
         val radio = p.text("stored")?.takeIf { it.count { c -> c == ',' } == 3 && p.text("source") == "named" } ?: return@mapNotNull null
         ConduitPreset(p.text("label") ?: return@mapNotNull null, radio, p.whole("duty_cycle_pct"))
     }
+
+    /** Null if the answer is not one this app understands. */
+    fun claim(json: String): ConduitClaim? = parse(json).map()?.let { m -> when {
+        m["claimed"] == true -> ConduitClaim.CLAIMED
+        m["claimed"] != false -> null
+        else -> if (m["pairing_code_received"] == true) ConduitClaim.CODE_THERE else ConduitClaim.CODE_NOT_THERE
+    } }
 
     /** The pieces for a board, checked for making sense together: from the start of the flash, none over another. */
     fun parts(json: String): List<ConduitPart> {

@@ -83,6 +83,10 @@ class FirmwareFeedTest {
         val all = FirmwareFeed.zephCore(from("zephcore"))
         assertEquals(setOf("1.19.1"), all.map { it.version }.toSet())
         assertTrue(all.any { it.word == "heltec_wifi_lora32_v3" && it.role == FirmwareRole.REPEATER && it.file.name.endsWith("-merged.bin") })
+        val v4 = all.filter { it.role == FirmwareRole.REPEATER && it.fits(Boards.byId("heltec-v4")!!) }
+        assertEquals(listOf("Heltec V4, before V4.3", "Heltec V4.3"), v4.map { it.title }, "both are for the board, and told apart"); assertTrue(v4.all { it.remark != null } && "v43" in v4.last().file.name && "v43" !in v4.first().file.name)
+        assertEquals("heltec-v4-r8", all.first { it.word == "heltec_wifi_lora32_v4_r8" }.board?.id)
+        for ((word, id) in zephCoreBuilds) { assertNotNull(Boards.byId(id), id); assertEquals(id, FirmwareName.parse("$word-repeater-e6da09f.zip").board?.id, word) }
         assertTrue(all.any { it.word == "heltec_t114 noscreen" } && all.any { it.word == "heltec_t114" && it.board != null && it.file.name.endsWith(".zip") && "noscreen" !in it.file.name })
         assertEquals(all.size, all.map { it.word to it.role }.toSet().size)
     }

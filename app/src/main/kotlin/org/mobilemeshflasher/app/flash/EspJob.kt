@@ -43,6 +43,7 @@ class EspJob(private val usb: UsbAccess, private val run: RunTracker, /** Steps 
                     bridge = session.board.espPort == EspPort.BRIDGE
                     try {
                         write(session.loader, a, image, writes, baud)
+                        usb.restarted(session.board.path)
                     } catch (e: Exception) {
                         if (!run.hasWritten) session.loader.reset()          // the firmware it came with still works: let it run
                         throw e

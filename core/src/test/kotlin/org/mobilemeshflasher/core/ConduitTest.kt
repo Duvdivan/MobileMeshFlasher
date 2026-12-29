@@ -1,5 +1,6 @@
 package org.mobilemeshflasher.core
 
+import org.mobilemeshflasher.core.conduit.ConduitClaim
 import org.mobilemeshflasher.core.conduit.ConduitFeed
 import org.mobilemeshflasher.core.conduit.ConduitNode
 import org.mobilemeshflasher.core.conduit.ConduitSetup
@@ -60,12 +61,37 @@ class ConduitTest {
 
     @Test fun `it is set up and joins the Wi-Fi`() {
         val clock = FakeClock(); val c = FakeConduit(clock); val node = ConduitNode(c.link, clock); node.await(5000)
-        val steps = mutableListOf<String>(); node.write(wanted, 1_800_000_000, steps::add); node.join(wanted)
+        val steps = mutableListOf<String>(); node.write(wanted, 1_800_000_000, step = { steps += it }); node.join(wanted)
         assertEquals("192.168.1.57", (node.awaitWifi() as ConduitWifi.Joined).address)
         assertEquals(listOf("Garage Conduit", "DEN", "910.525,62.5,7,5", "50.0%", "-7", "on", "48.8584", "2.2945", "Barn"), listOf("name", "mqtt.iata", "radio", "dutycycle", "tx", "mqtt.tx", "lat", "lon", "wifi.ssid").map { c.held[it] })
         assertEquals("hill7top" to "correct horse", c.node.password to c.wifiPassword)
         assertTrue(c.node.commands.none { it.startsWith("get wifi.pwd") || "prv.key" in it || "tx.unlock" in it }, "no secret is asked for, and no limit lifted")
         assertTrue(steps.size >= 3)
+    }
+
+    /** On a real board that was online, sending everything again and having it rejoin was followed by the board leaving USB. */
+    @Test fun `of one that is set up already only what differs is sent, and it is not made to rejoin as it runs`() {
+        val clock = FakeClock(); val c = FakeConduit(clock); val node = ConduitNode(c.link, clock); node.await(5000); node.write(wanted, 1); node.join(wanted)
+        fun sent(w: ConduitSetup): List<String> { val from = c.node.commands.size; node.write(w, 1, node.read()); return c.node.commands.drop(from).filter { it.startsWith("set ") || it.startsWith("password ") } }
+        val same = node.read()
+        assertEquals(emptyList(), sent(same)); assertEquals(listOf("set name Barn Conduit"), sent(same.copy(name = "Barn Conduit")))
+        assertEquals(listOf("set mqtt.iata TX-EAST", "set tx -5"), sent(node.read().copy(region = "TX-EAST", power = -5)))
+        assertEquals(listOf("set lat 48.9", "set lon 2.2945"), sent(node.read().copy(latitude = "48.9"))); assertEquals(listOf("password hill8top"), sent(node.read().copy(password = "hill8top")))
+        c.node.commands.clear(); node.giveWifi(wanted.copy(network = "Shed", networkPassword = "another one")); assertTrue("wifi.reconnect" !in c.node.commands); assertEquals("Shed" to "another one", c.held["wifi.ssid"] to c.wifiPassword)
+    }
+
+    @Test fun `it says why it started, and whether it has been set up`() {
+        val clock = FakeClock(); val c = FakeConduit(clock); val node = ConduitNode(c.link, clock); node.await(5000)
+        assertNull(node.whyStarted()); c.held["pwrmgt.bootreason"] = "Reset: Brownout; Shutdown: Unknown"; assertEquals("Reset: Brownout; Shutdown: Unknown", node.whyStarted())
+        assertEquals(listOf("", "", "", "", "DEN", "TX-EAST"), listOf(null, "", "XXX", "(not set)", "DEN", " TX-EAST ").map(ConduitNode::regionIn))
+    }
+
+    @Test fun `the site is understood on whose a Conduit is`() {
+        assertEquals("https://map.meshomatic.net/api/conduit/claim-status?pubkey=ABCD", ConduitFeed.claimUrl("abcd"))
+        assertEquals(ConduitClaim.CODE_NOT_THERE, ConduitFeed.claim("""{"claimed":false,"user":null,"pairing_code_received":false,"retry_after_s":10}"""))
+        assertEquals(ConduitClaim.CODE_THERE, ConduitFeed.claim("""{"claimed":false,"user":null,"pairing_code_received":true}"""))
+        assertEquals(ConduitClaim.CLAIMED, ConduitFeed.claim("""{"claimed":true,"user":"u-1","pairing_code_received":true,"iata":"DEN"}"""))
+        assertNull(ConduitFeed.claim("""{"detail":"Not Found"}""")); assertNull(ConduitFeed.claim("[]")); assertFailsWith<FlashException> { ConduitFeed.claim("<html>") }
     }
 
     @Test fun `a wrong password and an unknown network are told apart`() {

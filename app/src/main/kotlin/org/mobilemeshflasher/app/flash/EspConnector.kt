@@ -8,7 +8,6 @@ import org.mobilemeshflasher.core.EspPort
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.UsbBoard
 import org.mobilemeshflasher.core.UsbTouch
-import org.mobilemeshflasher.core.conduit.ConduitNode
 import org.mobilemeshflasher.core.esp.EspRomLoader
 
 /** An ESP32 board waiting in its ROM bootloader, with the link to it open. */
@@ -67,8 +66,6 @@ class EspConnector(private val usb: UsbAccess, private val log: (String) -> Unit
         usb.open(board).use { link ->
             link.setBaudRate(115200)
             if (EspRomLoader(link, nativeUsb = false, log = log).isWaiting()) return null
-            // MeshOMatic found that this request leaves a Conduit's USB port stuck until its RESET is pressed
-            if (ConduitNode(link).await(0) != null) throw FlashException("This board is running as a Conduit, which cannot be restarted into its bootloader over USB. Do it by hand: hold BOOT (PRG on a Heltec), tap RESET (RST), let go of BOOT. Then try again. Nothing was written.")
             log("This board's firmware runs its USB port, so it is asked to restart into the bootloader.")
             UsbTouch.send(link)
         }

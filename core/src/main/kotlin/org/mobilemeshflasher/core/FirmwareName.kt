@@ -43,6 +43,8 @@ class FirmwareName private constructor(
         private val EXTENSION = Regex("""(\.factory\.bin|\.bin|\.uf2|-ota\.zip|\.zip)$""", RegexOption.IGNORE_CASE)
         private val MESHTASTIC = Regex("""firmware-(.+)-(\d+\.\d+\.\d+)(?:\.[0-9a-f]+)?(?:-update)?""", RegexOption.IGNORE_CASE)
         private val OBSERVER = Regex("""^[-_]observer(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
+        /** What ZephCore puts between the board and the role for an ESP32: "heltec_wifi_lora32_v4-esp32s3-procpu-repeater-e6da09f-merged.bin". */
+        private val ZEPHYR_CHIP = Regex("""-esp32\w*-\w+$""", RegexOption.IGNORE_CASE)
         private val VERSION = Regex("""[-_]v?(\d+\.\d+(?:\.\d+)*)(?=[-_.]|$)""")
         private val ROLE = Regex("""[-_](companion[-_]radio(?:[-_](ble|usb|wifi))?|companion|(?:logging[-_])?repeater|repeatr|room[-_]server|kiss[-_]modem|sensor|conduit)(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
 
@@ -53,7 +55,8 @@ class FirmwareName private constructor(
             entries.groupBy({ plain(it.first) }, { it.second }).filterValues { it.distinct().size == 1 }
                 .mapNotNull { (word, ids) -> Boards.byId(ids.first())?.let { word to it } }.toMap()
 
-        private val meshCore = dictionary(generatedMeshCoreBuilds.map { it.key to it.value })
+        /** ZephCore's files are named in the same way, some of them for other words. */
+        private val meshCore = dictionary(zephCoreBuilds.map { it.key to it.value }) + dictionary(generatedMeshCoreBuilds.map { it.key to it.value })
         private val meshtastic = dictionary(generatedMeshtasticTargets.mapNotNull { t -> t.boardId?.let { t.target to it } })
         private val labels = dictionary(generatedBoards.flatMap { b -> (listOf(b.label) + b.aliases).map { it to b.id } })
 
@@ -70,7 +73,7 @@ class FirmwareName private constructor(
                 return FirmwareName("Meshtastic", build, lookUp(build, meshtastic, meshCore), null, m.groupValues[2])
             }
             val role = ROLE.find(stem) ?: return FirmwareName(null, null, null, null, VERSION.find(stem)?.groupValues?.get(1))
-            val build = stem.substring(0, role.range.first)
+            val build = stem.substring(0, role.range.first).replace(ZEPHYR_CHIP, "")
             val said = role.groupValues[1].lowercase().replace('-', '_')
             val kind = when {
                 said.startsWith("companion") -> when (role.groupValues[2].lowercase()) {

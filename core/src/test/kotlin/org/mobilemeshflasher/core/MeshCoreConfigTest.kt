@@ -1,11 +1,5 @@
 package org.mobilemeshflasher.core
 
-import org.mobilemeshflasher.core.meshcore.ConfigFile
-import org.mobilemeshflasher.core.meshcore.MeshCli
-import org.mobilemeshflasher.core.meshcore.MeshCoreFields
-import org.mobilemeshflasher.core.meshcore.NodeConfig
-import org.mobilemeshflasher.core.meshcore.Reading
-import org.mobilemeshflasher.core.meshcore.Role
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,6 +8,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.mobilemeshflasher.core.meshcore.ConfigFile
+import org.mobilemeshflasher.core.meshcore.MeshCli
+import org.mobilemeshflasher.core.meshcore.MeshCoreFields
+import org.mobilemeshflasher.core.meshcore.NodeConfig
+import org.mobilemeshflasher.core.meshcore.PathHash
+import org.mobilemeshflasher.core.meshcore.PowerFields
+import org.mobilemeshflasher.core.meshcore.Reading
+import org.mobilemeshflasher.core.meshcore.Role
 
 class MeshCoreConfigTest {
     private fun cli(node: FakeMeshNode) = MeshCli(node.link, FakeClock())
@@ -195,6 +197,18 @@ class MeshCoreConfigTest {
     }
 
     // ---- saved files ----
+
+    @Test fun `a Conduit's settings as a repeater leave out what is not its to set here`() {
+        val fields = MeshCoreFields.conduit; val keys = fields.map { it.key }
+        assertEquals(keys.size, keys.toSet().size); assertTrue(listOf("repeat", "flood.max", "txdelay", "advert.interval", "guest.password", "loop.detect", "radio", "tx", "name").all { it in keys }, "$keys")
+        assertTrue(keys.none { it.startsWith("mqtt") || it.startsWith("wifi") || it in PowerFields.all.map { p -> p.key } })
+        fun field(key: String) = fields.first { it.key == key }
+        assertNull(field("tx").problemWith("-7")); assertNotNull(field("tx").problemWith("-10")); assertNotNull(MeshCoreFields.byKey("tx")!!.problemWith("-7"), "other nodes keep their own range")
+        assertNotNull(field("advert.loc").problemWith("share")); assertTrue(!field("radio").rebootToApply)
+        // its own choice of path hash counts for nothing while the site chooses
+        assertTrue(!MeshCoreFields.matters(PathHash.KEY) { if (it == MeshCoreFields.PATH_HASH_AUTO) "on" else null }); assertTrue(MeshCoreFields.matters(PathHash.KEY) { if (it == MeshCoreFields.PATH_HASH_AUTO) "off" else null }); assertTrue(MeshCoreFields.matters(PathHash.KEY) { null })
+        assertNotNull(MeshCoreFields.byKey(MeshCoreFields.PATH_HASH_AUTO), "so that a saved file with it is understood")
+    }
 
     @Test fun `a saved configuration survives a round trip, awkward characters included`() {
         val settings = linkedMapOf("name" to "Ridge \"1W\" 🍒 \\ test", "radio" to "910.525,62.5,7,5", "owner.info" to "a|b", "guest.password" to "")

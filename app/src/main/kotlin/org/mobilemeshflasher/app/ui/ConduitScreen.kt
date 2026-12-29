@@ -22,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,15 +36,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import org.mobilemeshflasher.app.node.ConduitState
 import org.mobilemeshflasher.app.node.ConduitViewModel
+import org.mobilemeshflasher.core.conduit.ConduitClaim
 import org.mobilemeshflasher.core.conduit.ConduitFeed
 import org.mobilemeshflasher.core.conduit.ConduitPreset
 import org.mobilemeshflasher.core.conduit.ConduitSetup
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 
 /** What the screen needs from outside. */
-class ConduitActions(val map: () -> Unit, val open: (String) -> Unit, val copy: (label: String, text: String) -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class ConduitActions(val map: () -> Unit, /** Its settings as a repeater, on the screen for those. */ val repeater: () -> Unit, val open: (String) -> Unit, val copy: (label: String, text: String) -> Unit, /** Has the site asked about the Conduit, once the app may go online. */ val askSite: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
 
 /** Sets up a MeshOMatic Conduit: its radio, its name, its Wi-Fi, and then how to claim it on the site. */
 @Composable
@@ -53,6 +58,9 @@ fun ConduitScreen(s: ConduitState, vm: ConduitViewModel, log: List<String>, act:
     val scroll = rememberSaveable(s.ready, saver = ScrollState.Saver) { ScrollState(0) }          // the last page starts at its top
     val leave = { if (s.connected && !s.ready && s.form != s.held && !s.isNew) leaving = true else onBack() }
     BackHandler(onBack = leave)
+    val owner = LocalLifecycleOwner.current
+    // the person goes to the site and comes back: it is asked again then, and not while the app is out of sight
+    LaunchedEffect(s.ready, s.asking, owner) { if (s.ready && s.asking) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.watchClaim() } }
     Column(Modifier.fillMaxSize().background(Ink.Bottom).imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         TopBar("Set up a Conduit", leave, "For the MeshOMatic site")
         if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), Ink.Blue, Ink.Raised)
@@ -69,6 +77,7 @@ fun ConduitScreen(s: ConduitState, vm: ConduitViewModel, log: List<String>, act:
                     if (!s.connected && !s.busy) MainButton("Connect", Modifier.fillMaxWidth().tag("connect"), Icon.Plug, onClick = vm::connect)
                     // while it is still being read there is nothing to fill in yet
                     if (s.publicKey != null || s.held.radio.isNotEmpty()) Form(s, vm, act)
+                    if (s.connected && !s.isNew && s.held.radio.isNotEmpty()) AsRepeater(!s.busy && !s.changed, act.repeater)
                 }
             }
             if (log.isNotEmpty()) LogFold(log, act)
@@ -126,7 +135,7 @@ private fun Form(s: ConduitState, vm: ConduitViewModel, act: ConduitActions) {
         val other = f.radio.takeIf { it.isNotEmpty() && chosen == null }?.let { ConduitPreset(it, it, null) }
         Choice("Radio preset", listOfNotNull(other) + presets, other ?: chosen, { it?.label ?: "Choose what your local mesh uses" }, Modifier.tag("preset"),
             if (chosen != null || other != null) chosenRadio(f) else "Nodes only hear each other on the same settings", if (f.radio.isEmpty()) Ink.Amber else Ink.Muted, marked = f.radio != s.held.radio && f.radio.isNotEmpty(), enabled = on) { it?.let(vm::choose) }
-        Entry(f.region, { v -> vm.edit { it.copy(region = v.trim().uppercase()) } }, Modifier.tag("region"), "Region code", "DEN", "The three-letter code of the nearest airport. It decides which area's maps your reports go to", marked = f.region != s.held.region, enabled = on,
+        Entry(f.region, { v -> vm.edit { it.copy(region = v.trim().uppercase()) } }, Modifier.tag("region"), "Region code", "DEN", "The nearest airport's three letters, or your area's own code. It decides which area's maps your reports go to; the site only takes codes it knows", marked = f.region != s.held.region, enabled = on,
             keyboard = KeyboardOptions(KeyboardCapitalization.Characters, false))
         val board = s.board
         if (board != null) Choice("Transmit power", board.power.toList(), f.power ?: board.startPower, { "$it dBm" + if (board.amplifier > 0) ", about ${board.atAntenna(it)} at the antenna" else "" }, Modifier.tag("power"),
@@ -151,6 +160,15 @@ private fun Form(s: ConduitState, vm: ConduitViewModel, act: ConduitActions) {
 
 private fun chosenRadio(f: ConduitSetup): String = f.radio.split(',').let { r -> "${r[0]} MHz, ${r[1]} kHz, SF${r[2]}, CR${r[3]}" } + f.dutyPercent?.let { ". It transmits at most $it% of the time" }.orEmpty()
 
+/** The way to what a Conduit has in common with any other repeater. */
+@Composable
+private fun AsRepeater(enabled: Boolean, onOpen: () -> Unit) = Panel {
+    Text("It is a repeater as well", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleSmall)
+    Body("Whether it repeats, how far floods go, its adverts, delays and guest password are with the settings of any other node.", Ink.Muted, Modifier.padding(top = 4.dp))
+    SideButton("Repeater settings", Modifier.fillMaxWidth().padding(top = 12.dp).tag("asRepeater"), Icon.Sliders, enabled, onClick = onOpen)
+    if (!enabled) Small("Write what you changed above first.", modifier = Modifier.padding(top = 6.dp))
+}
+
 /** The last step, which is the site's: only a signed-in person can say whose a Conduit is. */
 @Composable
 private fun Claim(s: ConduitState, act: ConduitActions, onSettings: () -> Unit) {
@@ -163,29 +181,52 @@ private fun Claim(s: ConduitState, act: ConduitActions, onSettings: () -> Unit) 
             }
         }
     }
-    Panel {
-        Text("Last step: make it yours", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
-        if (s.code != null) {
-            Text(s.code.chunked(3).joinToString(" "), Modifier.padding(top = 12.dp).tag("code"), color = Ink.Blue, fontFamily = Oxanium, fontSize = 38.sp, letterSpacing = 4.sp)
-            Small("Its code. A board with a screen shows it too, and so does the Conduit's own page. It changes every hour: if this one is not accepted, look there.")
-        } else {
-            Body("Its code has six characters. A board with a screen shows it, and so does the Conduit's own page, which the phone can open on the same Wi-Fi.", modifier = Modifier.padding(top = 10.dp).tag("noCode"))
-        }
-        if (s.address != null) LinkButton("Open the Conduit's own page", Modifier.tag("ownPage"), Icon.Outside) { act.open("http://${s.address}/") }
-        if (s.setUpBefore) Small("Have you claimed it already? Then there is nothing more to do.", modifier = Modifier.padding(top = 6.dp))
-        Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-            Instruction(1, "Keep the phone on the same Wi-Fi as the Conduit, and open MeshOMatic. Sign in, or make a free account.")
-            Instruction(2, "Open “Conduits & Observers” and tap “+ Add Conduit (pairing code)”.")
-            Instruction(3, "Enter the code. If it is not known yet, wait half a minute and try again.")
-        }
-        MainButton("Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 16.dp).tag("openSite"), Icon.Outside) { s.code?.let { act.copy("Code", it) }; act.open(ConduitFeed.SITE) }
-        Small("The app has no part in your account there: it only copies the code for you to paste.", modifier = Modifier.padding(top = 8.dp))
-    }
+    if (s.claim == ConduitClaim.CLAIMED) Claimed(s, act) else ToClaim(s, act)
     Panel {
         Text("Good to know", color = Ink.White, style = MaterialTheme.typography.titleSmall)
         Body("It can be unplugged from the phone now and put where it is to stay, within reach of the same Wi-Fi. It updates its own firmware; you can switch that off on the site.", Ink.Muted, Modifier.padding(top = 4.dp))
-        if (s.connected) LinkButton("Back to its settings", image = Icon.Sliders, onClick = onSettings)
+        if (s.connected) {
+            LinkButton("Back to its settings", image = Icon.Sliders, onClick = onSettings)
+            LinkButton("Repeater settings", Modifier.tag("asRepeater"), Icon.Mesh, onClick = act.repeater)
+        }
     }
+}
+
+@Composable
+private fun Claimed(s: ConduitState, act: ConduitActions) = Panel(border = Ink.Green.copy(alpha = 0.45f)) {
+    Text("It has been claimed", Modifier.tag("claimed").semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
+    Body("MeshOMatic says this Conduit belongs to an account. If that is yours, there is nothing more to do: you find it on the site under “Conduits & Observers”.", modifier = Modifier.padding(top = 10.dp))
+    Small("Did the site say that the code was not recognised? A code works once. If it is sent twice, the site takes the first and says that to the second.", modifier = Modifier.padding(top = 8.dp))
+    SideButton("Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 14.dp).tag("openSite"), Icon.Outside) { act.open(ConduitFeed.SITE) }
+    if (s.address != null) LinkButton("Open the Conduit's own page", Modifier.tag("ownPage"), Icon.Outside) { act.open("http://${s.address}/") }
+}
+
+@Composable
+private fun ToClaim(s: ConduitState, act: ConduitActions) = Panel {
+    Text("Last step: make it yours", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
+    if (s.code != null) {
+        Text(s.code.chunked(3).joinToString(" "), Modifier.padding(top = 12.dp).tag("code"), color = Ink.Blue, fontFamily = Oxanium, fontSize = 38.sp, letterSpacing = 4.sp)
+        Small("Its code. A board with a screen shows it too, and so does the Conduit's own page. It changes every hour: if this one is not accepted, look there.")
+    } else {
+        Body("Its code has six characters. A board with a screen shows it, and so does the Conduit's own page, which the phone can open on the same Wi-Fi.", modifier = Modifier.padding(top = 10.dp).tag("noCode"))
+    }
+    if (s.address != null) LinkButton("Open the Conduit's own page", Modifier.tag("ownPage"), Icon.Outside) { act.open("http://${s.address}/") }
+    if (s.claim == ConduitClaim.CODE_THERE) Note("MeshOMatic has the code. It can be entered now.", NoteKind.GOOD, Modifier.padding(top = 8.dp).tag("claimState"))
+    else if (s.claim == ConduitClaim.CODE_NOT_THERE) {
+        if (!s.overdue) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), Ink.Blue, 2.2.dp); Small("MeshOMatic does not have the code yet. That takes up to a minute; wait for it before you enter the code.", Ink.White, Modifier.tag("claimState")) }
+        else Note("MeshOMatic has still not heard from it. Its region code is “${s.held.region}”: the site only takes reports under an airport's code, or one of an area it covers. Check that, and that the Wi-Fi reaches the internet.", NoteKind.WARNING, Modifier.padding(top = 8.dp).tag("claimState"))
+    } else {
+        if (s.setUpBefore) Small("Have you claimed it already? Then there is nothing more to do.", modifier = Modifier.padding(top = 6.dp))
+        SideButton("Ask the site how it stands", Modifier.fillMaxWidth().padding(top = 10.dp).tag("askSite"), Icon.Cloud, onClick = act.askSite)
+        Small("The app then shows when the code can be entered, and when the site has taken it. For that it sends the Conduit's public key, which the site gets from the Conduit as well.", modifier = Modifier.padding(top = 6.dp))
+    }
+    Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
+        Instruction(1, "Keep the phone on the same Wi-Fi as the Conduit, and open MeshOMatic. Sign in, or make a free account.")
+        Instruction(2, "Open “Conduits & Observers” and tap “+ Add Conduit (pairing code)”.")
+        Instruction(3, "Enter the code, once. If the site says it is not recognised, see whether the Conduit is in your list all the same: a code works only once. If it is not there, wait half a minute and try again.")
+    }
+    MainButton("Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 16.dp).tag("openSite"), Icon.Outside) { s.code?.let { act.copy("Code", it) }; act.open(ConduitFeed.SITE) }
+    Small("The app has no part in your account there: it only copies the code for you to paste.", modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable

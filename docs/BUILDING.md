@@ -64,7 +64,8 @@ kernel a network connection, and `usbip.py` answers on the other end as a USB de
 boards: ESP32 boards with a CP210x, a CH340, the chip's own port, or a port run by the firmware, with a ROM
 bootloader and flash behind it; and nRF52 boards with an Adafruit-style bootloader. They run a MeshCore node, a
 MeshCore companion, an observer, a PowerSaving build, a MeshOMatic Conduit or a Meshtastic node that keeps its settings, and
-can be told to misbehave: lose an answer or give it late, corrupt a byte, turn firmware down, or have the cable pulled part-way.
+can be told to misbehave: lose an answer or give it late, go deaf when spoken to too soon, leave USB in the middle of something, corrupt a byte, turn
+firmware down, or have the cable pulled part-way.
 
 ```
 # once: an emulator image that allows `adb root` (Google APIs, not Google Play), started with a free port 5554

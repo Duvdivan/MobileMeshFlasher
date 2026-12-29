@@ -12,6 +12,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.mobilemeshflasher.app.App
 import org.mobilemeshflasher.app.usb.UsbSerialLink
+import org.mobilemeshflasher.app.usb.asLost
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
@@ -45,7 +46,7 @@ class ConsoleViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(connected = true, connecting = false, status = board.productName ?: board.kind) }
                 read(opened) { isActive && link === opened }
             } catch (e: Exception) {
-                if (link != null) disconnect("The connection was lost: ${e.message ?: "the board went away"}", failed = true)
+                if (link != null) disconnect("The connection was lost: ${e.asLost()}.", failed = true)
                 else _state.update { it.copy(connecting = false, status = e.message ?: "Could not connect", failed = true) }
             }
         }
@@ -87,7 +88,7 @@ class ConsoleViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 opened.write((line + "\r\n").toByteArray(Charsets.UTF_8))
             } catch (e: Exception) {
-                disconnect("The connection was lost: ${e.message ?: "the board went away"}", failed = true)
+                disconnect("The connection was lost: ${e.asLost()}.", failed = true)
             }
         }
     }

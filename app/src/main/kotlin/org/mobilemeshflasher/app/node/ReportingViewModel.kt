@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import org.mobilemeshflasher.app.App
 import org.mobilemeshflasher.app.flash.LogBook
 import org.mobilemeshflasher.app.usb.UsbSerialLink
+import org.mobilemeshflasher.app.usb.asLost
+import org.mobilemeshflasher.app.usb.forLog
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.meshtastic.MeshtasticConnection
@@ -69,9 +71,9 @@ class ReportingViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                log.add("FAILED: ${e.message ?: e.javaClass.simpleName}")
+                log.add("FAILED: ${if (e is FlashException) e.message else e.forLog()}")
                 if (e !is FlashException) close()
-                status(if (e is FlashException) e.message!! else "The connection was lost (${e.message ?: "the board went away"}). Connect again to continue.", failed = true)
+                status(if (e is FlashException) e.message!! else "The connection was lost: ${e.asLost()}. Connect again to continue.", failed = true)
             } finally {
                 _state.update { it.copy(busy = false) }
             }

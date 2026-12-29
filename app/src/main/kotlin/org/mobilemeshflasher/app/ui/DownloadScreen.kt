@@ -43,10 +43,11 @@ import java.time.format.FormatStyle
 @Composable
 fun AskOnline(onYes: () -> Unit, onNo: () -> Unit) =
     Sheet("Let the app use the internet?", onNo, Icon.Cloud, buttons = { SideButton("Not now", Modifier.weight(1f), onClick = onNo); MainButton("Allow", Modifier.weight(1f).tag("allowOnline"), onClick = onYes) }) {
-        Body("It is offline unless you allow this, and then goes online only for these two things, when you use them:")
+        Body("It is offline unless you allow this, and then goes online only for these things, when you use them:")
         Body("•  Firmware: lists and files from the projects' own pages, on GitHub, on the observer project's server and on MeshOMatic.")
         Body("•  The map: pictures and place search from OpenStreetMap.")
-        Body("Nothing about you, your boards or your nodes is sent. Like any website, those servers see your phone's internet address, and which file or part of the map it asks for.")
+        Body("•  A MeshOMatic Conduit: how it stands on the site, if you ask for that. It sends the Conduit's public key.")
+        Body("Nothing else about you, your boards or your nodes is sent. Like any website, those servers see your phone's internet address, and which file or part of the map it asks for.")
         Small("You can switch this off again at the bottom of the main screen.")
     }
 

@@ -198,17 +198,20 @@ It talks to these servers, over https only, and only while you use the feature:
 | --- | --- |
 | `api.github.com`, `github.com` and where that sends downloads | the release lists and files of MeshCore, Meshtastic, ZephCore and OTAFIX |
 | `observer-fw.gessaman.com` | the observer project's own list and files |
-| `map.meshomatic.net` | MeshOMatic's list of boards for its Conduit firmware, its radio presets, and the firmware |
+| `map.meshomatic.net` | MeshOMatic's list of boards for its Conduit firmware, its radio presets, and the firmware; and, if you tap for it, how your Conduit stands on the site |
 | `tile.openstreetmap.org` | the map's pictures: the squares in view, two at a time |
 | `nominatim.openstreetmap.org` | looking up a place by name, when you ask for it |
 
 What they learn is what any website learns: the phone's internet address, its language, that this app is asking, and
-which file or part of the map. Nothing about you, your boards or your nodes is sent.
+which file or part of the map. Nothing else about you, your boards or your nodes is sent, with one exception: *Ask the site how
+it stands*, on the page about claiming a Conduit, sends that Conduit's public key to MeshOMatic. The Conduit sends it there
+itself as well.
 
 **Downloading firmware.** Only releases their publishers call stable are offered; Meshtastic's newest is often a test
 release, and is passed over. Which file is for which board is worked out from the file names, in `FirmwareFeed.kt`: for
 an ESP32 board the full image, for an nRF52 one the update package, for a Pico the `.uf2`. A build for a special purpose
-is listed under its own name. Files from GitHub are checked against the SHA-256 it gives for them. A Meshtastic release
+is listed under its own name, and so are ZephCore's two for the Heltec V4: the V4.3 has another transmit amplifier, which
+MeshCore's one build finds out for itself. Files from GitHub are checked against the SHA-256 it gives for them. A Meshtastic release
 zip stays on the server: the app reads its table of contents and fetches only the files for your board, some 6 MB of
 170. What was downloaded stays on the phone for a while, so firmware fetched at home can be flashed where there is no
 signal. After that it is a file like any other, with the same checks and the same question before flashing.
@@ -309,6 +312,11 @@ bytes. Such a key is as strong as any other. The search works without a node on 
 The regional radio presets are a snapshot of MeshCore's community list. The app does not refresh them; check a preset
 against your local mesh.
 
+**A board that is starting is left alone.** On the chip's own USB port, the app sends nothing in the first eight seconds after
+a board was plugged in, flashed or restarted; it only listens. ZephCore up to 1.19.1 needs that: sent anything while it starts,
+it never listens again, not even after a restart ([its fix](https://github.com/liquidraver/ZephCore/pull/136) is in no release
+yet). A board that already takes nothing in is restarted by way of its bootloader, which empties its port, and is asked again.
+
 **Answers are matched to their questions.** A node that is busy, say with looking for a Wi-Fi network, answers late but in
 order. MeshCore gives back each command before its answer, so the app takes only an answer that comes after the command it
 sent. Earlier versions took the next answer that came, and one late one made every later one look wrong.
@@ -328,7 +336,20 @@ the site's own flasher does over USB, and stops where the account begins.
 - **Setting it up.** Radio preset with its transmit time limit, region code, power, name, admin password, place, and Wi-Fi.
   Everything but the Wi-Fi is written and read back first. Then it joins the network, and the app says whether it cannot
   find the network or was not let in. At the end it is restarted, and has to come back online by itself.
-- **Claiming it** happens on the site, with the code and an account there. The app never asks for that account.
+- **Changing it later.** Only what differs is written, and it is restarted only for another network. A new network is
+  taken up by that restart rather than while it runs: on a real board, writing everything again to a Conduit that was online
+  ended twice in the board leaving USB. If it does so all the same, the app waits for it, notes the reason the board gives for
+  its last start, and writes again.
+- **Claiming it** happens on the site, with the code and an account there. The app never asks for that account. The site
+  takes a code only once it has heard from the Conduit, and only one time; sent again, it is answered as if it were wrong,
+  although the Conduit has been claimed. So the app can ask the site how it stands, and says which of the two it is.
+- **As a repeater.** *Node settings* has what a Conduit shares with any other repeater. Its region, Wi-Fi and reporting are
+  left to its own setup, and its path hash size to MeshOMatic unless you choose one. With another identity key it is a new
+  Conduit to the site, and has to be claimed again.
+
+A region code is mostly that of an airport, but an area can have its own. The app takes any 3 to 7 letters, digits and hyphens,
+which is what the firmware holds. MeshOMatic takes an airport's code, or one of an area on its site, and refuses reports under
+any other.
 
 If the board says that its storage or its radio has failed, the app passes that on. The code is in
 `core/.../conduit/`.
@@ -449,6 +470,17 @@ On the owner's phone, in December 2026. With a test build of version 2.3:
   answers came late, which made the app say that nothing had been accepted although all of it had. That is fixed since, and
   so is the app missing the pairing code; those two fixes have only run on simulated boards.
 
+With version 2.3:
+
+- **The same Conduit**, installed twice more. Both times it was running firmware that has the USB port to itself, and was
+  restarted into its bootloader over USB; and both times the app caught the pairing code on the first start. Changing its
+  settings once it was online ended twice in the board leaving USB. What the app does about that has only run on simulated
+  boards.
+- **ZephCore 1.19.1** on the same board: erased, written and checked. It was asked about its settings two seconds later, and
+  took in nothing from then on; see [above](#node-settings). It was also ZephCore's build for the V4 before the V4.3, which the
+  app did not tell apart then.
+- **MeshCore 1.19.0 repeater** on the same board: erased, written and checked.
+
 With version 2.1:
 
 - **An observer**, on an ESP32-S3 board with the chip's own USB: name, location, radio, power, Wi-Fi, region code, password
@@ -475,9 +507,9 @@ With versions 0.6 to 0.9:
 - **Seeed Wio Tracker L1 Pro:** companion `.uf2` and repeater package, erased and flashed.
 - **Heltec V3** (CP2102), by a tester with version 1.0: flashed, and set up in node settings.
 
-**Only run on [simulated boards](BUILDING.md#simulated-boards) so far:** entering the bootloader of boards whose
-firmware runs the USB port, app-only updates and the checks before them, resending damaged blocks and the second go at a
-lower speed, and asking companion and Meshtastic firmware what it is. The power settings, the questions asked of a new
+**Only run on [simulated boards](BUILDING.md#simulated-boards) so far:** app-only updates and the checks before them,
+resending damaged blocks and the second go at a lower speed, changing a Conduit's settings as a repeater, waking a board that
+takes nothing in, and asking companion and Meshtastic firmware what it is. The power settings, the questions asked of a new
 node, changing a broker's details, and having a Meshtastic node report were tried on simulated nodes written from their
 firmware's source. Keys found by the search were checked with an independent Ed25519 implementation, but not yet given to
 a real node. Downloads were also made from the real servers, flashed to simulated boards, and compared with copies fetched

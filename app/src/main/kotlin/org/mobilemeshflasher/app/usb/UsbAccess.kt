@@ -47,10 +47,19 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
     /** When each device now on USB was first noticed, by its path. */
     private val noticed = ConcurrentHashMap<String, Long>()
 
+    /** When a board, by its path, was last restarted from here. */
+    private val restarts = ConcurrentHashMap<String, Long>()
+
+    /** To be told whenever the board at [path] has been made to restart; see [openForText]. */
+    fun restarted(path: String) { restarts[path] = SystemClock.elapsedRealtime() }
+
+    /** Until when the board at [path] may still be starting. */
+    fun startingUntil(path: String): Long = (listOfNotNull(restarts[path], noticed[path]).maxOrNull() ?: 0L) + START_MS
+
     /** Every plugged-in device that is, or could be, a board. */
     fun boards(): List<UsbBoard> {
         val devices = manager.deviceList
-        noticed.keys.retainAll(devices.keys)
+        noticed.keys.retainAll(devices.keys); restarts.keys.retainAll(devices.keys)
         for (path in devices.keys) noticed.putIfAbsent(path, SystemClock.elapsedRealtime())
         return devices.values.map(::describe).filter { it.isBoard }.sortedBy { it.path }
     }
@@ -175,6 +184,10 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
     /**
      * Opens the board's serial port for talking to running firmware (console, node settings, and asking the
      * firmware what it is). Returns the link and the board it goes to.
+     *
+     * On the chip's own port nothing is sent until a board that has just been plugged in or restarted has had time to start.
+     * ZephCore up to 1.19.1 goes deaf there for good if it is sent anything before (its pull request 136 has the reason), as it did
+     * on a real board that was asked about its settings two seconds after it was flashed.
      */
     suspend fun openForText(): Pair<UsbSerialLink, UsbBoard> {
         val known = boards()
@@ -190,6 +203,7 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
             if (board.certainFamily == ChipFamily.ESP32 && board.espPort != EspPort.FIRMWARE) {
                 link.setDtr(false)         // here these two lines are wired to reset and boot mode: leave them idle
                 link.setRts(false)
+                if (board.espPort == EspPort.CHIP) link.quietUntil(startingUntil(board.path))
             } else {
                 link.setDtr(true)          // firmware that runs its own USB port only talks once the phone raises DTR
             }
@@ -205,6 +219,8 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
         const val SYSTEM_QUESTION_MS = 3500L
         /** How long after an answer the access it gave may take to arrive. */
         const val SETTLE_MS = 400L
+        /** How long a board is taken to need from its reset until it listens. */
+        const val START_MS = 8000L
         /** How long the person gets to answer. */
         const val ANSWER_MS = 120_000L
     }

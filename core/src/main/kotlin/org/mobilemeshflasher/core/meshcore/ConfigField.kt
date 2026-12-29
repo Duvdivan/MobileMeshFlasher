@@ -170,16 +170,34 @@ object MeshCoreFields {
             meanings = mapOf("none" to "Leave it out", "share" to "From the node's GPS", "prefs" to "The latitude and longitude set here")),
     ) + PowerFields.all
 
-    fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key } ?: ObserverFields.all.firstOrNull { it.key == key }
+    fun byKey(key: String): ConfigField? = all.firstOrNull { it.key == key } ?: ObserverFields.all.firstOrNull { it.key == key } ?: conduit.firstOrNull { it.key == key }
 
     /** The settings of a node of [role], with an [observer]'s own after the radio, where setting one up goes next. */
     fun forNode(role: Role?, observer: List<ConfigField>): List<ConfigField> =
         forRole(role).let { all -> all.filter { it.section == IDENTITY || it.section == RADIO } + observer + all.filter { it.section != IDENTITY && it.section != RADIO } }
 
     /** Whether the setting [key] matters as things stand, given the [value] of each other one. */
-    fun matters(key: String, value: (String) -> String?): Boolean = ObserverFields.matters(key, value) && PowerFields.matters(key, value)
+    fun matters(key: String, value: (String) -> String?): Boolean = ObserverFields.matters(key, value) && PowerFields.matters(key, value) && !(key == PathHash.KEY && value(PATH_HASH_AUTO) == "on")
 
     fun forRole(role: Role?): List<ConfigField> = all.filter { it.roles == null || role == null || role in it.roles }
+
+    /** A Conduit's switch for having its path hash size chosen by MeshOMatic's site. */
+    const val PATH_HASH_AUTO = "path.hash.auto"
+
+    /**
+     * The settings of a MeshOMatic Conduit as the repeater it is. What makes it a Conduit is in a setup of its own: its region, its
+     * Wi-Fi and its reporting. It takes on a new radio setting at once, can be turned down below 1 dBm because its suggested start on a board with
+     * an amplifier is, never gives a GPS position away, and stays awake for its Wi-Fi, so there is no power to be saved.
+     */
+    val conduit: List<ConfigField> by lazy {
+        forRole(Role.REPEATER).filter { it.section != PowerFields.SECTION }.flatMap { f -> when (f.key) {
+            "radio" -> listOf(ConfigField("radio", f.label, RADIO, hint = f.hint, normalise = ::normaliseRadio, check = ::checkRadio))
+            "tx" -> listOf(ConfigField("tx", f.label, RADIO, FieldKind.NUMBER, min = -9.0, max = 22.0, normalise = ::number, hint = "the radio chip's level; the board's amplifier, if it has one, adds to it"))
+            "advert.loc" -> listOf(ConfigField("advert.loc", f.label, ADVERTS, FieldKind.CHOICE, listOf("none", "prefs"), meanings = mapOf("none" to "Leave it out", "prefs" to "The latitude and longitude set here")))
+            PathHash.KEY -> listOf(ConfigField(PATH_HASH_AUTO, "Let MeshOMatic choose the path hash size", ROUTING, FieldKind.CHOICE, onOff, hint = "it goes by what the mesh around it uses. Off: the size you set here", readAnswer = ::onOrOff), f)
+            else -> listOf(f)
+        } }
+    }
 
     /**
      * A snapshot of the community radio presets MeshCore's app server publishes (docs/radio_presets.md).

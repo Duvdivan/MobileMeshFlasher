@@ -47,6 +47,8 @@ class FirmwareNameTest {
 
     @Test fun `community builds that follow the pattern are read, others say nothing`() {
         check("rak4631-repeater-e6da09f.uf2", "MeshCore", "rak-wisblock-wismesh-rak-4631", FirmwareRole.REPEATER, null)      // ZephCore
+        for (v4 in listOf("v4", "v43")) check("heltec_wifi_lora32_$v4-esp32s3-procpu-repeater-e6da09f-merged.bin", "MeshCore", "heltec-v4", FirmwareRole.REPEATER, null)
+        check("xiao_esp32c3-companion-e6da09f-merged.bin", "MeshCore", "seeed-studio-xiao-c3", FirmwareRole.COMPANION, null)
         check("firmware.bin", null, null, null, null)
         check("update-wiscore_rak4631_board_bootloader-0.9.2-OTAFIX2.3-BP1.4_nosd.uf2", null, null, null, "0.9.2")
         assertNull(FirmwareName.parse("my build.uf2").boardWords)

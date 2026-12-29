@@ -114,6 +114,18 @@ class MeshCoreNode(Firmware):
         return "Unknown command"
 
 
+class EagerlyDeafNode(MeshCoreNode):
+    """ZephCore up to 1.19.1 on the chip's own USB port: sent anything while it starts, it takes in nothing more, and a restart does not
+    help, until the chip's bootloader has emptied the port (its pull request 136)."""
+
+    def __init__(self, deaf=False, **more): super().__init__(**{"board": "Heltec V4", "version": "v1.19.1-zephcore (Build: 16-Dec-2026)", "boot": 5.0, **more}); self.deaf, self.went_deaf = deaf, 0
+
+    def heard(self, data):
+        if self.deaf: return
+        if time.time() < self.awake: self.deaf = True; self.went_deaf += 1; return
+        super().heard(data)
+
+
 class PowerSaverNode(MeshCoreNode):
     """A PowerSaving build (IoTThinks/MeshCore, PowerSaving-v19): the commands it adds, worded as its source words them."""
 
@@ -221,11 +233,12 @@ class ConduitSim(MeshCoreNode):
     CODE = "K7Q2ZP"
 
     def __init__(self, network=("Barn", "correct horse"), hardware="heltec-v4-s3", boot=6.0, stalls=(), **more):
-        """[stalls] is what it is busy with, once each: ("time ", 10) has it answer that command, and whatever follows, ten seconds late."""
-        self.stalls = dict(stalls)
+        """[stalls] is what it is busy with, once each: ("time ", 10) has it answer that command, and whatever follows, ten seconds late.
+        [falls_over] are commands that, once each, it takes on board and then leaves USB over, by way of [crash]."""
+        self.stalls, self.falls_over, self.crash = dict(stalls), [], None
         super().__init__(**{"version": "v1.14.1 (Build: 26-Dec-2026)", "name": "MeshOMatic Conduit", "board": "Heltec V4", "boot": boot, "keeps": True, **more})
         self.hardware, self.network, self.wifi_password, self.joined, self.password, self.told = hardware, network, "", 0, "changeme", False
-        self.settings |= {"radio": "869.6179810,62.5,8,8", "tx": "-7", "mqtt.iata": "XXX", "mqtt.tx": "advert", "wifi.ssid": "", "dutycycle": "10.0%"}
+        self.settings |= {"radio": "869.6179810,62.5,8,8", "tx": "-7", "mqtt.iata": "XXX", "mqtt.tx": "advert", "wifi.ssid": "", "dutycycle": "10.0%", "path.hash.auto": "on"}
 
     def start(self, say):
         super().start(say); self.joined = 0
@@ -244,6 +257,10 @@ class ConduitSim(MeshCoreNode):
     def _join(self): self.joined = time.time() + 2.5 if (self.settings["wifi.ssid"], self.wifi_password) == self.network else 0
 
     def answer(self, c):
+        for f in [f for f in self.falls_over if c.startswith(f)]: self.falls_over.remove(f); super().answer(c); self.crash(); return ""
+        if c == "get pwrmgt.bootreason": return "> Reset: Brownout; Shutdown: Unknown"
+        if c == "set advert.loc share": return "Error, must be: none or prefs"
+        if c.startswith("set path.hash.mode "): self.settings["path.hash.auto"] = "off"
         if c == "info":
             self.say(('{"hw_tag":"%s","mac":"020000000001","fw_version":"2026-12-26.6967d397","fw_channel":"conduit-heltec-v4","build_id":"6967d397","radio_chip":"SX1262","radio_range_mhz":[150.0,960.0],"radio_tx":"on","fs":"ok"}\r\n' % self.hardware).encode())
             return "(OK - info)"
@@ -494,6 +511,10 @@ class EspBoard:
     def attach(self, device): self.device = device
     def unplug(self): self.device.unplug()
     def unplugged(self): self.log.append("unplugged")
+
+    @property
+    def deaf(self): return self.mode == "firmware" and getattr(self.firmware, "deaf", False)
+
     def speed(self, baud):
         self.log.append(f"baud {baud}"); self.baud = baud
         if baud == 1200 and self.link == "firmware" and self.mode == "firmware":        # Arduino's USBCDC::_onLineCoding
@@ -532,7 +553,8 @@ class EspBoard:
             self.log.append("reset into firmware"); self._replug("off"); return
         self.log.append("reset into " + ("bootloader" if download else "firmware"))
         if download:
-            self.mode = "rom"; self.slip = SlipReader(); self.inflate = None
+            if hasattr(self.firmware, "deaf"): self.firmware.deaf = False
+            self.mode = "rom"; self.device.take_in_held(); self.slip = SlipReader(); self.inflate = None
             self.say(b"ESP-ROM:esp32s3-20210327\r\nwaiting for download\r\n")
         else:
             self.start_firmware()
