@@ -341,11 +341,13 @@ the site's own flasher does over USB, and stops where the account begins.
   ended twice in the board leaving USB. If it does so all the same, the app waits for it, notes the reason the board gives for
   its last start, and writes again.
 - **Claiming it** happens on the site, with the code and an account there. The app never asks for that account. The site
-  takes a code only once it has heard from the Conduit, and only one time; sent again, it is answered as if it were wrong,
-  although the Conduit has been claimed. So the app can ask the site how it stands, and says which of the two it is.
+  takes a code only once it has heard from the Conduit, and only while the Conduit has no owner; after that, the code is
+  answered as if it were wrong. That also happens to a board that has been claimed before: a fresh installation makes it a new
+  node, but the site knows the board again and usually gives it back to its account without any code. So the app can ask the
+  site how it stands, and says which it is.
 - **As a repeater.** *Node settings* has what a Conduit shares with any other repeater. Its region, Wi-Fi and reporting are
   left to its own setup, and its path hash size to MeshOMatic unless you choose one. With another identity key it is a new
-  Conduit to the site, and has to be claimed again.
+  Conduit to the site, and may have to be claimed again.
 
 A region code is mostly that of an airport, but an area can have its own. The app takes any 3 to 7 letters, digits and hyphens,
 which is what the firmware holds. MeshOMatic takes an airport's code, or one of an area on its site, and refuses reports under
@@ -463,7 +465,17 @@ some phones.
 
 ## What has run on real boards
 
-On the owner's phone, in December 2026. With a test build of version 2.3:
+On the owner's phone, in December 2026. With version 2.4:
+
+- **The same Conduit**, installed and set up afresh twice more, and online 23 seconds after its settings were written. The app
+  asked the site how it stood, and was told that the board had an owner already: the site had given it back by itself.
+- **Its settings as a repeater**: transmit power, three flood limits, the flood advert interval and the owner info, all
+  accepted.
+- **Writing its setup while it was online**: it needed no restart, and stayed on USB and on its Wi-Fi.
+  Giving an online Conduit another network, which does restart it, has only run on simulated boards; so has waiting for one
+  that drops off USB, and bringing round a ZephCore node that has stopped listening.
+
+With a test build of version 2.3:
 
 - **A MeshOMatic Conduit**, on a Heltec V4.3: downloaded in the app, erased (52 seconds), written (13 seconds), checked, set
   up, joined to Wi-Fi, restarted, and claimed on the site from the same phone. The site confirms that it works. One of its
@@ -474,12 +486,11 @@ With version 2.3:
 
 - **The same Conduit**, installed twice more. Both times it was running firmware that has the USB port to itself, and was
   restarted into its bootloader over USB; and both times the app caught the pairing code on the first start. Changing its
-  settings once it was online ended twice in the board leaving USB. What the app does about that has only run on simulated
-  boards.
+  settings once it was online ended twice in the board leaving USB.
 - **ZephCore 1.19.1** on the same board: erased, written and checked. It was asked about its settings two seconds later, and
   took in nothing from then on; see [above](#node-settings). It was also ZephCore's build for the V4 before the V4.3, which the
   app did not tell apart then.
-- **MeshCore 1.19.0 repeater** on the same board: erased, written and checked.
+- **MeshCore 1.19.0**, repeater and USB companion, on the same board: erased, written and checked.
 
 With version 2.1:
 

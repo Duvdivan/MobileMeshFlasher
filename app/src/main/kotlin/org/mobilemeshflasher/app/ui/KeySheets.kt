@@ -64,7 +64,7 @@ fun IdentityKeys(vm: NodeViewModel, act: NodeActions, connected: Boolean, isCond
         else -> Sheet("Change the identity key?", onClose, Icon.Warning, Ink.Amber, buttons = { SideButton("Cancel", Modifier.weight(1f), onClick = onClose); MainButton("Change it", Modifier.weight(1f)) { onClose(); vm.setIdentityKey(key) } }) {
             Body(when (step) { "random" -> "This gives the node a new, random identity."; "found" -> "This gives the node the key that was found."; else -> "This gives the node the identity in the key you entered." })
             Body("Its public key changes, so other nodes and apps will see it as a different node. The key it has now is replaced: back it up first if you may want it again.")
-            if (isConduit) Note("MeshOMatic knows a Conduit by its key. With another one it is a new Conduit there, which has to be claimed again.", NoteKind.WARNING)
+            if (isConduit) Note("MeshOMatic knows a Conduit by its key. With another one it is a new Conduit there, and may have to be claimed again.", NoteKind.WARNING)
             Body("The node checks the key, and keeps its old one if it refuses.", Ink.Muted)
         }
     }

@@ -124,10 +124,13 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
 
     fun publicKey(): String? = get("public.key")
 
+    /** What the last [write] has sent, by name. */
+    private val sent = mutableListOf<String>()
+
     /** Sends one command, which has to be answered with OK. [what] names it in a message, since the command can hold a secret. */
     private fun set(what: String, command: String) {
         val reply = ask(command, 15_000) ?: throw FlashException("The Conduit did not answer when its $what was set. Check the cable, then write again.")
-        if (reply.startsWith("OK") || reply.startsWith("password now")) return
+        if (reply.startsWith("OK") || reply.startsWith("password now")) { sent += what; return }
         // people post these messages: they never hold what was sent, nor anything the node holds
         val why = reply.takeIf { what in OPEN && REFUSAL.containsMatchIn(it) }
         throw FlashException("The Conduit did not take its $what${if (why == null) "" else ": “$why”"}.")
@@ -136,9 +139,10 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
     /**
      * Writes [w], all but the Wi-Fi, and reads it back. [now] is the time in
      * seconds since 1970. [step] is told what is being done. Of one that has been set up before, [held] is what it has:
-     * only what differs is sent, since some of it has a Conduit start its connections over.
+     * only what differs is sent, since some of it has a Conduit start its connections over. Returns the names of what was sent.
      */
-    fun write(w: ConduitSetup, now: Long, held: ConduitSetup? = null, step: (String) -> Unit = {}) {
+    fun write(w: ConduitSetup, now: Long, held: ConduitSetup? = null, step: (String) -> Unit = {}): List<String> {
+        sent.clear()
         val radio = MeshCoreFields.normaliseRadio(w.radio)
         step("Radio and region")
         if (w.region != held?.region) set("region code", "set mqtt.iata ${w.region}")
@@ -157,6 +161,7 @@ class ConduitNode(private val link: SerialLink, private val clock: Clock = Clock
             "transmit power".takeIf { w.power != null && got.power != w.power },
             "place".takeIf { w.latitude.isNotBlank() && !(near(got.latitude, w.latitude) && near(got.longitude, w.longitude)) })
         if (wrong.isNotEmpty()) throw FlashException("The Conduit does not have what it was sent: ${wrong.joinToString(", ")}. Write again.")
+        return sent.toList()
     }
 
     /** It keeps places in more digits than it prints. */

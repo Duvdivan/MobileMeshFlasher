@@ -57,13 +57,18 @@ enum class ConduitClaim {
     /** The site has not had its code from it yet, and does not take that code until it has. */
     CODE_NOT_THERE,
     CODE_THERE,
-    /** It has an owner. The site does not say who, and its code is used up: entering it again is answered as if it were wrong. */
+    /**
+     * It has an owner. The site does not say who. Its code is of no use then: entering it is answered as if it were wrong. That is so
+     * after a claim, and for a board that was claimed before and installed afresh, which the site gives back to its owner by itself.
+     */
     CLAIMED,
 }
 
 /** Reads what MeshOMatic's site says about Conduits: the same public lists its own setup page uses, and the answer it gives a Conduit that asks whose it is. */
 object ConduitFeed {
     const val SITE = "https://map.meshomatic.net"
+    /** A person's own Conduits there, with the button for claiming one. The site has them sign in first, then goes on to it. */
+    const val MINE = "$SITE/#observers:mine"
     const val CATALOG = "$SITE/api/conduit-setup/catalog"
     const val PRESETS = "$SITE/api/conduit-setup/presets"
     private const val MOST = 8 * 1024 * 1024

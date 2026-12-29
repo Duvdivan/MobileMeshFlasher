@@ -3,6 +3,8 @@ package org.mobilemeshflasher.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +17,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon as M3Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +33,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -195,9 +201,10 @@ private fun Claim(s: ConduitState, act: ConduitActions, onSettings: () -> Unit) 
 @Composable
 private fun Claimed(s: ConduitState, act: ConduitActions) = Panel(border = Ink.Green.copy(alpha = 0.45f)) {
     Text("It has been claimed", Modifier.tag("claimed").semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
-    Body("MeshOMatic says this Conduit belongs to an account. If that is yours, there is nothing more to do: you find it on the site under “Conduits & Observers”.", modifier = Modifier.padding(top = 10.dp))
-    Small("Did the site say that the code was not recognised? A code works once. If it is sent twice, the site takes the first and says that to the second.", modifier = Modifier.padding(top = 8.dp))
-    SideButton("Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 14.dp).tag("openSite"), Icon.Outside) { act.open(ConduitFeed.SITE) }
+    Body("MeshOMatic says this Conduit belongs to an account. If that is yours, there is nothing more to do, and no code to enter: it is in your list on the site.", modifier = Modifier.padding(top = 10.dp))
+    Small("You did not claim it just now? The site knows a board again after a fresh installation, and gives it back to the account it was on.", modifier = Modifier.padding(top = 8.dp))
+    Small("If it is not in your list, it is on somebody else's account. They can release it on the site.", modifier = Modifier.padding(top = 6.dp))
+    SideButton("See it on MeshOMatic", Modifier.fillMaxWidth().padding(top = 14.dp).tag("openSite"), Icon.Outside) { act.open(ConduitFeed.MINE) }
     if (s.address != null) LinkButton("Open the Conduit's own page", Modifier.tag("ownPage"), Icon.Outside) { act.open("http://${s.address}/") }
 }
 
@@ -205,8 +212,8 @@ private fun Claimed(s: ConduitState, act: ConduitActions) = Panel(border = Ink.G
 private fun ToClaim(s: ConduitState, act: ConduitActions) = Panel {
     Text("Last step: make it yours", Modifier.semantics { heading() }, color = Ink.White, style = MaterialTheme.typography.titleLarge)
     if (s.code != null) {
-        Text(s.code.chunked(3).joinToString(" "), Modifier.padding(top = 12.dp).tag("code"), color = Ink.Blue, fontFamily = Oxanium, fontSize = 38.sp, letterSpacing = 4.sp)
-        Small("Its code. A board with a screen shows it too, and so does the Conduit's own page. It changes every hour: if this one is not accepted, look there.")
+        Code(s.code) { act.copy("Code", s.code) }
+        Small("Its code: tap it to copy it. A board with a screen shows it too, and so does the Conduit's own page. It changes every hour: if this one is not accepted, look there.", modifier = Modifier.padding(top = 8.dp))
     } else {
         Body("Its code has six characters. A board with a screen shows it, and so does the Conduit's own page, which the phone can open on the same Wi-Fi.", modifier = Modifier.padding(top = 10.dp).tag("noCode"))
     }
@@ -216,17 +223,31 @@ private fun ToClaim(s: ConduitState, act: ConduitActions) = Panel {
         if (!s.overdue) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), Ink.Blue, 2.2.dp); Small("MeshOMatic does not have the code yet. That takes up to a minute; wait for it before you enter the code.", Ink.White, Modifier.tag("claimState")) }
         else Note("MeshOMatic has still not heard from it. Its region code is “${s.held.region}”: the site only takes reports under an airport's code, or one of an area it covers. Check that, and that the Wi-Fi reaches the internet.", NoteKind.WARNING, Modifier.padding(top = 8.dp).tag("claimState"))
     } else {
-        if (s.setUpBefore) Small("Have you claimed it already? Then there is nothing more to do.", modifier = Modifier.padding(top = 6.dp))
+        Small("Has this board been on your account before? Then the site usually gives it back to you by itself, even after a fresh installation, and does not want a code. Ask it first.", Ink.White, Modifier.padding(top = 10.dp).tag("claimedBefore"))
         SideButton("Ask the site how it stands", Modifier.fillMaxWidth().padding(top = 10.dp).tag("askSite"), Icon.Cloud, onClick = act.askSite)
         Small("The app then shows when the code can be entered, and when the site has taken it. For that it sends the Conduit's public key, which the site gets from the Conduit as well.", modifier = Modifier.padding(top = 6.dp))
     }
     Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-        Instruction(1, "Keep the phone on the same Wi-Fi as the Conduit, and open MeshOMatic. Sign in, or make a free account.")
-        Instruction(2, "Open “Conduits & Observers” and tap “+ Add Conduit (pairing code)”.")
-        Instruction(3, "Enter the code, once. If the site says it is not recognised, see whether the Conduit is in your list all the same: a code works only once. If it is not there, wait half a minute and try again.")
+        Instruction(1, "Keep the phone on the same Wi-Fi as the Conduit, and tap the button below. " + (if (s.code != null) "It copies the code and opens" else "It opens") + " the site at your own Conduits. Sign in there, or make a free account.")
+        Instruction(2, "Tap “+ Add Conduit (pairing code)”.")
+        Instruction(3, (if (s.code != null) "Hold your finger on the box and paste the code" else "Enter the code") + ", then tap “Claim”, once.")
     }
-    MainButton("Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 16.dp).tag("openSite"), Icon.Outside) { s.code?.let { act.copy("Code", it) }; act.open(ConduitFeed.SITE) }
-    Small("The app has no part in your account there: it only copies the code for you to paste.", modifier = Modifier.padding(top = 8.dp))
+    MainButton(if (s.code != null) "Copy the code and open the site" else "Open MeshOMatic", Modifier.fillMaxWidth().padding(top = 16.dp).tag("openSite"), Icon.Outside) { s.code?.let { act.copy("Code", it) }; act.open(ConduitFeed.MINE) }
+    Small("This page stays as it is while you are there. Should the site open somewhere else, look for “Conduits & Observers” in its menu, and in there for “My Conduits & Observers”.", modifier = Modifier.padding(top = 8.dp))
+    Small("“Code not recognised”? See whether the Conduit is in your list all the same: a code is of no use once the board has an owner. If it is not there, wait half a minute and try again.", modifier = Modifier.padding(top = 8.dp))
+    Small("The app has no part in your account there.", modifier = Modifier.padding(top = 8.dp))
+}
+
+/** The pairing code, which is copied by tapping it. */
+@Composable
+private fun Code(code: String, onCopy: () -> Unit) = Row(
+    Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Blue.copy(alpha = 0.10f)).border(1.dp, Ink.Blue.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+        .clickable(onClickLabel = "Copy the code", role = Role.Button, onClick = onCopy).tag("code").padding(horizontal = 16.dp, vertical = 10.dp),
+    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+) {
+    Text(code.chunked(3).joinToString(" "), Modifier.weight(1f), color = Ink.Blue, fontFamily = Oxanium, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = 3.sp)
+    M3Icon(Icon.Copy, null, Modifier.size(20.dp), Ink.Blue)
+    Text("Copy", color = Ink.Blue, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable

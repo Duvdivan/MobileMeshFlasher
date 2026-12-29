@@ -77,6 +77,8 @@ class ConduitTest {
         assertEquals(emptyList(), sent(same)); assertEquals(listOf("set name Barn Conduit"), sent(same.copy(name = "Barn Conduit")))
         assertEquals(listOf("set mqtt.iata TX-EAST", "set tx -5"), sent(node.read().copy(region = "TX-EAST", power = -5)))
         assertEquals(listOf("set lat 48.9", "set lon 2.2945"), sent(node.read().copy(latitude = "48.9"))); assertEquals(listOf("password hill8top"), sent(node.read().copy(password = "hill8top")))
+        // for the log: what was written by name, never by value
+        assertEquals(emptyList(), node.write(node.read(), 1, node.read())); assertEquals(listOf("transmit power", "name"), node.write(node.read().copy(name = "Shed Conduit", power = 3), 1, node.read()))
         c.node.commands.clear(); node.giveWifi(wanted.copy(network = "Shed", networkPassword = "another one")); assertTrue("wifi.reconnect" !in c.node.commands); assertEquals("Shed" to "another one", c.held["wifi.ssid"] to c.wifiPassword)
     }
 

@@ -196,8 +196,8 @@ class ConduitViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun send(form: ConduitSetup, isNew: Boolean): ConduitWifi.Joined {
         val node = talk!!
         val held = if (isNew) null else node.read()
-        node.write(form, System.currentTimeMillis() / 1000, held) { status("$it…") }
-        log.add("Settings written and read back.")
+        val sent = node.write(form, System.currentTimeMillis() / 1000, held) { status("$it…") }
+        log.add(if (sent.isEmpty()) "Nothing differs from what it has, so nothing was written." else "Written and read back: ${sent.joinToString(", ")}.")
         val online = node.wifi() as? ConduitWifi.Joined
         if (online != null && held != null && form.network == held.network && form.networkPassword == null) {
             log.add("Still on the Wi-Fi, so it did not need a restart.")
