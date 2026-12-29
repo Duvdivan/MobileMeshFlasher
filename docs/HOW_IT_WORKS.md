@@ -477,12 +477,13 @@ With versions 0.6 to 0.9:
 
 **Only run on [simulated boards](BUILDING.md#simulated-boards) so far:** entering the bootloader of boards whose
 firmware runs the USB port, app-only updates and the checks before them, resending damaged blocks and the second go at a
-lower speed, and asking companion and Meshtastic firmware what it is. The power settings, and what 2.2 adds to setting up
-nodes and brokers and having a Meshtastic node report, were tried on simulated nodes written from their firmware's source, and keys found by the search were
-checked with an independent Ed25519 implementation, but not yet given to a real node. Downloads were also made from the real
-servers, flashed to simulated boards, and compared with copies fetched separately. That MeshOMatic's broker takes a login
-made the way the firmware makes it, at both its addresses, was checked with a key made for the purpose. Copying to a Pico's drive, and
-asking a Pico to show it, have never been tried with a real Pico.
+lower speed, and asking companion and Meshtastic firmware what it is. The power settings, the questions asked of a new
+node, changing a broker's details, and having a Meshtastic node report were tried on simulated nodes written from their
+firmware's source. Keys found by the search were checked with an independent Ed25519 implementation, but not yet given to
+a real node. Downloads were also made from the real servers, flashed to simulated boards, and compared with copies fetched
+separately. That MeshOMatic's broker takes a login made the way the firmware makes it, at both its addresses, was checked
+with a key made for the purpose. Copying to a Pico's drive, and asking a Pico to show it, have never been tried with a
+real Pico.
 
 If a flash or the erase stops part-way, both kinds of chip stay recoverable over USB: the ESP32's ROM bootloader
 cannot be overwritten, and flashing firmware never touches the nRF52's. A bootloader update that goes wrong can
