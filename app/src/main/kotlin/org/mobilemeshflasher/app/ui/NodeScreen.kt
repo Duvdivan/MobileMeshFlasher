@@ -52,7 +52,7 @@ import org.mobilemeshflasher.core.meshcore.Reading
 import org.mobilemeshflasher.core.meshcore.Role
 
 /** What the screen needs from outside: Android's file choosers and the clipboard. */
-class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val map: () -> Unit, val broker: (slot: Int) -> Unit, val observer: () -> Unit, val reporting: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class NodeActions(val load: () -> Unit, val save: () -> Unit, val copy: (label: String, text: String, secret: Boolean) -> Unit, val presets: () -> Unit, val map: () -> Unit, val broker: (slot: Int) -> Unit, val observer: () -> Unit, val reporting: () -> Unit, val conduit: () -> Unit, val console: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
 
 private val sectionIcons = mapOf("Identity and location" to Icon.Pin, "Radio" to Icon.Waves, ObserverFields.WIFI to Icon.Wifi, ObserverFields.REPORTS to Icon.Cloud, "Access" to Icon.Lock, "Routing" to Icon.Mesh, "Adverts" to Icon.Send, PowerFields.SECTION to Icon.Battery)
 
@@ -132,6 +132,7 @@ private fun Status(s: NodeState) {
 
 @Composable
 private fun Welcome(s: NodeState, vm: NodeViewModel, act: NodeActions, onKeys: () -> Unit) {
+    if (s.isConduit) MainButton("Set up this Conduit", Modifier.fillMaxWidth().tag("setUpConduit"), Icon.Sliders, onClick = act.conduit)
     if (s.isMeshtastic) MainButton("Have it report to a map", Modifier.fillMaxWidth().tag("reportThis"), Icon.Cloud, onClick = act.reporting)
     Panel {
         Badge(Icon.Sliders, Ink.Blue, 52.dp)

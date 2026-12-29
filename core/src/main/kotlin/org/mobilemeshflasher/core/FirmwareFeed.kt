@@ -1,5 +1,7 @@
 package org.mobilemeshflasher.core
 
+import org.mobilemeshflasher.core.conduit.ConduitBoard
+
 /** A file attached to a release. [sha256] is what the publisher's server says its checksum is, or null if it does not say. */
 class ReleaseFile(val name: String, val size: Long, val url: String, val sha256: String? = null)
 
@@ -25,6 +27,8 @@ enum class Publisher(
     MESHCORE(FirmwareFamily.MESHCORE, "Official", "MeshCore", "The MeshCore project's own releases.", "the MeshCore project", "https://github.com/meshcore-dev/MeshCore", "meshcore-dev/MeshCore"),
     OBSERVER(FirmwareFamily.MESHCORE, "Observer", "MeshCore observer", "Community repeaters and room servers that also report what they hear to MQTT brokers, over the board's Wi-Fi. After flashing, set the Wi-Fi and brokers in Node settings.",
         "agessaman", "https://github.com/agessaman/MeshCore", null),
+    CONDUIT(FirmwareFamily.MESHCORE, "Conduit", "MeshOMatic Conduit", "A MeshCore repeater for the MeshOMatic site: it reports what it hears for its coverage maps, and lets you manage your repeaters from there. It needs Wi-Fi and a free MeshOMatic account, and updates itself.",
+        "MeshOMatic", "https://meshomatic.net", null),
     ZEPHCORE(FirmwareFamily.MESHCORE, "ZephCore", "ZephCore", "A community port of MeshCore to Zephyr. Settings do not carry over to or from MeshCore's own firmware.", "liquidraver", "https://github.com/liquidraver/ZephCore", "liquidraver/ZephCore"),
     MESHTASTIC(FirmwareFamily.MESHTASTIC, "Official", "Meshtastic", "The Meshtastic project's own releases. One firmware does every role; the role is set in the Meshtastic app.", "the Meshtastic project", "https://github.com/meshtastic/firmware", "meshtastic/firmware"),
     OTAFIX(FirmwareFamily.BOOTLOADER, "OTAFIX", "OTAFIX bootloader", "Bootloader updates for nRF52 boards. Flash the firmware you want afterwards.", "oltaco", "https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX", "oltaco/Adafruit_nRF52_Bootloader_OTAFIX"),
@@ -44,6 +48,8 @@ class Offer(
     /** The board to take out of [file], when that is a release zip for many. */
     val target: String? = null,
     private val name: String? = null,
+    /** What its publisher says about how well tried it is, where it does. */
+    val remark: String? = null,
 ) {
     /** The board in words: its name in this app if it has one, else the publisher's. */
     val title: String get() = name ?: board?.label ?: word.replace('_', ' ')
@@ -56,6 +62,9 @@ class Offer(
         else -> board != null && board.id == other.id
     }
 }
+
+/** What MeshOMatic offers a Conduit for. The files are pieces, listed when one is fetched; see [org.mobilemeshflasher.core.conduit.ConduitFeed]. */
+fun ConduitBoard.offer() = Offer(Publisher.CONDUIT, null, id, board, version, version.take(10), ReleaseFile("${id}_conduit-$version-merged.bin", 0, ""), name = name, remark = if (tested) "tested by MeshOMatic" else "experimental")
 
 /** Works out, from what each publisher has released, which file is for which board. */
 object FirmwareFeed {

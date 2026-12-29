@@ -126,4 +126,10 @@ class FirmwareTest {
         assertTrue(checked > 0, "no files checked in $dir")
         println("community firmware accepted: $checked files")
     }
+
+    @Test fun `a Conduit's file is known by its name`() {
+        val n = FirmwareName.parse("heltec_v4_conduit-2026-12-26.6967d397-merged.bin")
+        assertEquals(FirmwareRole.CONDUIT, n.role); assertEquals("heltec-v4", n.board?.id); assertTrue(!n.role!!.hasCommandLine, "it has a setup of its own")
+        assertEquals("heltec-v3", FirmwareName.parse("heltec_v3_conduit-2026-11-28.ff37c9da-merged.bin").board?.id)
+    }
 }

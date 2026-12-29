@@ -215,6 +215,50 @@ class ObserverNode(MeshCoreNode):
         return f"OK - slot {key[4]} preset: {value}" + (" (slot inactive on this hardware)" if int(key[4]) > 3 and value != "none" else "") if key.endswith(".preset") else "OK"
 
 
+class ConduitSim(MeshCoreNode):
+    """MeshOMatic's Conduit: MeshCore's command line with what that firmware adds (its CommonCLI.cpp). A new one lays out its storage
+    first, says its code once, and stays off Wi-Fi until it is told of a network that is there: [network]."""
+    CODE = "K7Q2ZP"
+
+    def __init__(self, network=("Barn", "correct horse"), hardware="heltec-v4-s3", boot=6.0, stalls=(), **more):
+        """[stalls] is what it is busy with, once each: ("time ", 10) has it answer that command, and whatever follows, ten seconds late."""
+        self.stalls = dict(stalls)
+        super().__init__(**{"version": "v1.14.1 (Build: 26-Dec-2026)", "name": "MeshOMatic Conduit", "board": "Heltec V4", "boot": boot, "keeps": True, **more})
+        self.hardware, self.network, self.wifi_password, self.joined, self.password, self.told = hardware, network, "", 0, "changeme", False
+        self.settings |= {"radio": "869.6179810,62.5,8,8", "tx": "-7", "mqtt.iata": "XXX", "mqtt.tx": "advert", "wifi.ssid": "", "dutycycle": "10.0%"}
+
+    def start(self, say):
+        super().start(say); self.joined = 0
+        def up():
+            if not self.told: self.told = True; say(f"[FS] formatted\r\n[claim] new pairing code: {self.CODE}\r\n".encode())
+            self._join()
+        later(self.boot + 0.05, up)
+
+    def heard(self, data):
+        busy = next((c for c in self.stalls if data.decode("latin-1").startswith(c)), None)
+        if busy is None or time.time() < self.awake: return super().heard(data)
+        seconds = self.stalls.pop(busy); self.waiting += data; self.awake = time.time() + seconds             # what comes meanwhile waits its turn
+        def go(): kept, self.waiting = self.waiting, b""; self.heard(kept)
+        later(seconds + 0.02, go)
+
+    def _join(self): self.joined = time.time() + 2.5 if (self.settings["wifi.ssid"], self.wifi_password) == self.network else 0
+
+    def answer(self, c):
+        if c == "info":
+            self.say(('{"hw_tag":"%s","mac":"020000000001","fw_version":"2026-12-26.6967d397","fw_channel":"conduit-heltec-v4","build_id":"6967d397","radio_chip":"SX1262","radio_range_mhz":[150.0,960.0],"radio_tx":"on","fs":"ok"}\r\n' % self.hardware).encode())
+            return "(OK - info)"
+        if c == "wifi.reconnect": self._join(); return f"OK - WiFi.begin() called with SSID '{self.settings['wifi.ssid']}' (watch wifi.status)"
+        if c == "get wifi.status":
+            if self.joined and time.time() > self.joined: return "> connected, IP: 192.168.1.57, RSSI: -61 dBm, uptime: 3s"
+            if self.joined or not self.settings["wifi.ssid"]: return "> disconnected (code: 6)"
+            return "> no_ssid: SSID not found (reason: 201)" if self.settings["wifi.ssid"] != self.network[0] else "> disconnected: auth failed (check password) (reason: 202)"
+        if c.startswith("set wifi.pwd "): self.wifi_password = c[13:]; return "OK"
+        if c.startswith("set dutycycle "): self.settings["dutycycle"] = c.split()[-1] + ".0%"; return "OK - " + self.settings["dutycycle"]
+        if c.startswith("set radio "): self.settings["radio"] = c[10:]; return "OK - applying now"
+        if c.startswith("set prv.key") or c == "get prv.key" or "tx.unlock" in c: self.commands.append("!! " + c); return "Error"
+        return super().answer(c)
+
+
 class MeshCoreCompanion(Firmware):
     """USB companion firmware: binary frames, no text command line (examples/companion_radio/MyMesh.cpp)."""
 
@@ -413,6 +457,7 @@ class EspBoard:
         self.flash_mb = flash_mb
         self.firmware = firmware or Firmware()
         self.firmware.restart = self.start_firmware
+        self.firmware_after = None           # what it runs once something has been written to it, if not the same as before
         self.erase_pace, self.boot_seconds = erase_seconds_per_mb, boot_seconds
         self.mode = "off"
         self.device = None
@@ -493,6 +538,7 @@ class EspBoard:
             self.start_firmware()
 
     def start_firmware(self):
+        if self.firmware_after and self.arrived: self.firmware, self.firmware_after = self.firmware_after, None; self.firmware.restart = self.start_firmware
         self.mode = "firmware"
         self.firmware.start(self.say)
 

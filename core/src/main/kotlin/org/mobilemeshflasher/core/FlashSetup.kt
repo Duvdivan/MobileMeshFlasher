@@ -129,6 +129,7 @@ class Assessment(val setup: FlashSetup) {
 
     /** Things that look wrong but are the person's to judge. Each is one sentence or two. */
     val warnings: List<String> = buildList {
+        if (name?.role == FirmwareRole.CONDUIT && !erases) add("MeshOMatic installs a Conduit on an erased board. Without that, settings left by the firmware before can get in its way.")
         clash()?.let { add(it) }
         if (setup.answer != null && firmware != null) Lookalikes.fileNameConflict(firmware.name, setup.answer)?.let { if (isEmpty()) add(it) }
         if (image != null && board?.family == ChipFamily.ESP32) EspPlan.addressWarning(image, setup.options.offset)?.let { add(it) }

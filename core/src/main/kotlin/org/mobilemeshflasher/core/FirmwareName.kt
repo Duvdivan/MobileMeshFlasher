@@ -10,6 +10,8 @@ enum class FirmwareRole(val label: String, /** Has a text command line on USB, s
     ROOM_SERVER("Room server", true),
     SENSOR("Sensor", true),
     KISS_MODEM("KISS modem"),
+    /** MeshOMatic's firmware: a repeater that also joins its site. It has a setup of its own. */
+    CONDUIT("Conduit"),
 }
 
 /**
@@ -42,7 +44,7 @@ class FirmwareName private constructor(
         private val MESHTASTIC = Regex("""firmware-(.+)-(\d+\.\d+\.\d+)(?:\.[0-9a-f]+)?(?:-update)?""", RegexOption.IGNORE_CASE)
         private val OBSERVER = Regex("""^[-_]observer(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
         private val VERSION = Regex("""[-_]v?(\d+\.\d+(?:\.\d+)*)(?=[-_.]|$)""")
-        private val ROLE = Regex("""[-_](companion[-_]radio(?:[-_](ble|usb|wifi))?|companion|(?:logging[-_])?repeater|repeatr|room[-_]server|kiss[-_]modem|sensor)(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
+        private val ROLE = Regex("""[-_](companion[-_]radio(?:[-_](ble|usb|wifi))?|companion|(?:logging[-_])?repeater|repeatr|room[-_]server|kiss[-_]modem|sensor|conduit)(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
 
         private fun plain(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
 
@@ -78,6 +80,7 @@ class FirmwareName private constructor(
                 "repeat" in said -> FirmwareRole.REPEATER
                 said == "room_server" -> FirmwareRole.ROOM_SERVER
                 said == "sensor" -> FirmwareRole.SENSOR
+                said == "conduit" -> FirmwareRole.CONDUIT
                 else -> FirmwareRole.KISS_MODEM
             }
             return FirmwareName("MeshCore", build.ifEmpty { null }, lookUp(build, meshCore, meshtastic), kind, VERSION.find(stem, role.range.last)?.groupValues?.get(1),

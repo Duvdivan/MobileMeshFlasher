@@ -24,6 +24,7 @@ import org.mobilemeshflasher.core.BoardSource
 import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.DriveInfo
+import org.mobilemeshflasher.core.FirmwareRole
 import org.mobilemeshflasher.core.Firmware
 
 /** What the file's name says it is for, set beside what is known of the board: the two things to compare. */
@@ -48,6 +49,7 @@ fun ConfirmFlash(a: Assessment, onYes: () -> Unit, onNo: () -> Unit) {
     val boot = a.isBootloaderUpdate
     Sheet(if (boot) "Are you sure you have the right bootloader?" else "Are you sure you have the right firmware?", onNo, Icon.Warning, Ink.Amber,
         buttons = { SideButton("Cancel", Modifier.weight(0.75f), onClick = onNo); MainButton(if (boot) "Yes, update it" else "Yes, flash it", Modifier.weight(1f).tag("confirm"), onClick = onYes) }) {
+        if (a.name?.role == FirmwareRole.CONDUIT) Note("A Conduit starts transmitting, at low power, as soon as it is installed. Transmitting without an antenna can damage the board.", NoteKind.WARNING, title = "Put the antenna on first")
         Comparison(a, boardInWords(a))
         for (w in a.warnings) Note(w, NoteKind.WARNING, title = "Check this")
         if (boot) {
@@ -67,6 +69,7 @@ fun ConfirmFlash(a: Assessment, onYes: () -> Unit, onNo: () -> Unit) {
                 else "Every setting, identity and contact on the chip is lost. The board goes off USB for about 20 seconds while it erases. A separate flash chip, where a few boards keep a companion's contacts, is not reached.",
                 NoteKind.WARNING, title = "Everything is erased first")
         }
+        a.setup.firmware?.notice?.let { Note(it, NoteKind.INFO, title = "From ${if (a.name?.role == FirmwareRole.CONDUIT) "MeshOMatic" else "its publisher"}") }
         Small("Use at your own risk.")
     }
 }

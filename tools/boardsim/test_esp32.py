@@ -8,8 +8,9 @@ import time
 
 import flows as f
 import phone as p
-from boards import EspBoard, MeshCoreNode
+from boards import ConduitSim, EspBoard, MeshCoreNode
 from harness import check, run
+from test_screens import retype
 
 
 def heltec_v3(t, **more): return EspBoard(t.bus, "ESP32-S3", 8, "cp210x", MeshCoreNode(), **more)
@@ -122,4 +123,15 @@ def a_ch340_board(t):
     f.flash(t.watch); check(same(b, fw), "the flash holds the file"); check("baud 921600" in b.log, "at full speed")
 
 
-if __name__ == "__main__": run(globals(), "full_image_over_a_bridge erase_first_on_the_chips_own_port app_only_update app_only_update_after_a_wifi_update app_only_update_on_an_empty_board a_board_whose_firmware_runs_the_port the_wrong_chip the_cable_comes_out flash_that_does_not_hold a_noisy_cable a_cable_too_poor_for_full_speed a_board_that_never_answers a_ch340_board")
+def a_conduit_says_its_code_on_its_first_start(t):
+    """What it prints while nobody has its port open is lost, so the installation stays on the line for the code; then to where it can be claimed."""
+    n = ConduitSim(boot=9.0); b = EspBoard(t.bus, "ESP32-S3", 16, "firmware", MeshCoreNode(board="Heltec V4 OLED"), usb_name="heltec_wifi_lora_32 v4 (16 MB FLASH, 2 MB PSRAM) - TinyUSB CDC").plug(); t.watch.until("ESP32 board")
+    fw = t.load("ESP32-S3__heltec_v3-merged.bin", "heltec_v4_conduit-2026-12-26.6967d397-merged.bin", "Conduit"); b.firmware_after = n
+    text, took = f.flash(t.watch, 150); check(same(b, fw), "the flash holds the file"); check(n.told and "running" in text, "it was seen to start"); p.tap("^Details$", scroll=True); time.sleep(0.6); log = p.words(); check("said its pairing code" in log and "K7Q" not in log, "its code was heard, and is not in the log")
+    p.press("setUpConduit"); t.watch.until("New: fill in", 60); p.press("preset", scroll=True); time.sleep(0.6); p.tap("^(USA / Canada.*|Canada)$", scroll=True); time.sleep(0.4)
+    for field, value in (("region", "DEN"), ("ssid", "Barn"), ("psk", "correct horse")): retype(field, value)
+    p.press("write"); text = t.watch.until("Last step: make it yours", 150); check("K7Q 2ZP" in text, "and is there when it is time to claim it")
+    return f"{took:.0f} s"
+
+
+if __name__ == "__main__": run(globals(), "a_conduit_says_its_code_on_its_first_start full_image_over_a_bridge erase_first_on_the_chips_own_port app_only_update app_only_update_after_a_wifi_update app_only_update_on_an_empty_board a_board_whose_firmware_runs_the_port the_wrong_chip the_cable_comes_out flash_that_does_not_hold a_noisy_cable a_cable_too_poor_for_full_speed a_board_that_never_answers a_ch340_board")

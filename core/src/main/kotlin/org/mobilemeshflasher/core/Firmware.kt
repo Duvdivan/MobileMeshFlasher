@@ -7,7 +7,7 @@ import org.mobilemeshflasher.core.nrf.DfuPackage
 import org.mobilemeshflasher.core.nrf.Uf2
 
 /** A firmware file the user picked, identified by its contents and not by its name. */
-class Firmware(val name: String, val bytes: ByteArray) {
+class Firmware(val name: String, val bytes: ByteArray, /** What its publisher wants read before it is flashed, or null. */ val notice: String? = null) {
     enum class Kind(val family: ChipFamily?, val label: String) {
         ESP_IMAGE(ChipFamily.ESP32, "ESP32-family firmware image (.bin)"),
         NRF_PACKAGE(ChipFamily.NRF52840, "nRF52 update package (.zip)"),

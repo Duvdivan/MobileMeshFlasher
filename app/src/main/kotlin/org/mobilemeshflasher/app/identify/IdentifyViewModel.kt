@@ -118,6 +118,7 @@ class IdentifyViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 is Running.Companion -> meshCore("MeshCore companion firmware", running.info.board, running.info.version)
                 is Running.Meshtastic -> MeshtasticHardware.find(running.info).boards.let { FirmwareAnswer(MeshtasticHardware.describe(running.info), it.firstOrNull()?.label, it) }
+                is Running.Conduit -> (running.cli.send("board") as? MeshCli.Reply.Text)?.text.let { board -> FirmwareAnswer("The board is a MeshOMatic Conduit, built for “${running.hardware}”.", board, Boards.named(board)) }
                 Running.Silent -> null
             }
         }

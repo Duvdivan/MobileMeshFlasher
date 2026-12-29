@@ -5,9 +5,9 @@ Flash and set up mesh radios over USB with an Android phone. No computer require
 For [MeshCore](https://meshcore.io) and [Meshtastic](https://meshtastic.org) firmware, on ESP32, nRF52 and
 Raspberry Pi Pico boards.
 
-> This page describes version 2.2, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases).
-> Flashing has run on a few real boards, and setting up an observer on one; the rest of what is new since 2.0 has only run
-> on simulated ones. The latest full release, 1.0.1, is older and looks different.
+> This page describes version 2.3, a [pre-release](https://github.com/Duvdivan/MobileMeshFlasher/releases).
+> Flashing has run on a few real boards, and setting up an observer and a MeshOMatic Conduit on one each; the rest of what
+> is new since 2.0 has only run on simulated ones. The latest full release, 1.0.1, is older and looks different.
 
 <p>
 <img src="docs/images/main.jpg" width="24%" alt="The main screen, with a Heltec V3 plugged in and a repeater file loaded">
@@ -23,13 +23,14 @@ Raspberry Pi Pico boards.
 </p>
 
 - **Flash** a companion, repeater, room server or observer, with a check of the file before and of the board after.
-- **Download the latest firmware** for your board in the app: MeshCore, Meshtastic, observers, ZephCore and OTAFIX
-  bootloaders. Off until you allow it.
+- **Download the latest firmware** for your board in the app: MeshCore, Meshtastic, observers, MeshOMatic Conduits,
+  ZephCore and OTAFIX bootloaders. Off until you allow it.
 - **Give it a whole Meshtastic release zip** and it finds the files for your board.
 - **Start fresh** with a complete erase, on ESP32 and nRF52 alike.
 - **Update nRF52 bootloaders** over the cable.
 - **Set up MeshCore repeaters, room servers and sensors**: every setting in one form, saved to a file to load onto the next one.
 - **Set up observers** too: their Wi-Fi, region code and brokers, whether the reports are getting out, and if not, why.
+- **Install and set up a MeshOMatic Conduit**, up to the code that makes it yours on the site.
 - **Have a Meshtastic node report to a map**: its Wi-Fi, the MQTT server, and which channels it passes on.
 - **Tune power saving** on EasySkyMesh builds: receiver and GPS sleep, the receive amplifier, a low-battery cutoff.
 - **Pick a node's place on a map**, and **make a key that starts as you like**, such as `C0FFEE…`.
@@ -91,6 +92,10 @@ and the other way round.
 **For an observer**, take *MeshCore*, *Observer* under *Download the latest*. After flashing, *Set up this node*
 shows its Wi-Fi, region code and brokers.
 
+**For a MeshOMatic Conduit**, take *MeshCore*, *Conduit*. It is installed on an erased board. *Set up this Conduit* asks for
+the radio preset, region code, name and a 2.4 GHz Wi-Fi network, and waits until it is online. Then the app shows its code,
+which you enter on [MeshOMatic](https://map.meshomatic.net) with an account of your own.
+
 ### If the board does not show up
 
 - Try another cable. Many only charge.
@@ -140,6 +145,7 @@ when you ask for it. A file from any of them can also be downloaded in a browser
 | [MeshCore releases](https://github.com/meshcore-dev/MeshCore/releases) | every release, as separate files |
 | [Meshtastic releases](https://github.com/meshtastic/firmware/releases) | official firmware: give the app the zip for your board's chip |
 | [MeshCore observers](https://observer.gessaman.com) | community repeaters and room servers that also report to MQTT brokers over Wi-Fi, by [agessaman](https://github.com/agessaman/MeshCore) |
+| [MeshOMatic Conduit](https://map.meshomatic.net) | a repeater that also connects its mesh to the MeshOMatic site over Wi-Fi; needs a free account there to claim it |
 | [EasySkyMesh](https://easyskymesh.com) | community low-power builds of MeshCore |
 | [ZephCore](https://github.com/liquidraver/ZephCore/releases) | community port of MeshCore to Zephyr; settings do not carry over |
 | [OTAFIX bootloaders](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX/releases) | nRF52 bootloader updates |

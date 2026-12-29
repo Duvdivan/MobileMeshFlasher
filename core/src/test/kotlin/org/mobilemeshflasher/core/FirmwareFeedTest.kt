@@ -109,10 +109,10 @@ class FirmwareFeedTest {
     }
 
     @Test fun `every source of firmware is under the kind it is, with whoever makes it`() {
-        assertEquals(listOf(Publisher.MESHCORE, Publisher.OBSERVER, Publisher.ZEPHCORE), Publisher.entries.filter { it.family == FirmwareFamily.MESHCORE })
+        assertEquals(listOf(Publisher.MESHCORE, Publisher.OBSERVER, Publisher.CONDUIT, Publisher.ZEPHCORE), Publisher.entries.filter { it.family == FirmwareFamily.MESHCORE })
         assertEquals(listOf(Publisher.MESHTASTIC), Publisher.entries.filter { it.family == FirmwareFamily.MESHTASTIC })
         assertEquals(listOf(Publisher.OTAFIX), Publisher.entries.filter { it.family == FirmwareFamily.BOOTLOADER })
-        assertTrue(Publisher.entries.all { it.home.startsWith("https://github.com/") && (it.repo == null || it.home.endsWith(it.repo!!)) })
+        assertTrue(Publisher.entries.all { it.home.startsWith("https://") && (it.repo == null || it.home == "https://github.com/${it.repo}") })
         assertEquals(FirmwareFamily.entries.toSet(), FirmwareSources.all.map { it.family }.toSet())
     }
 }

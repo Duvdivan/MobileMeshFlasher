@@ -11,7 +11,7 @@ import zipfile
 
 import flows as f
 import phone as p
-from boards import EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode, ReportingNode, pb_get
+from boards import ConduitSim, EspBoard, MeshCoreCompanion, MeshCoreNode, MeshtasticNode, NrfBoard, ObserverNode, PicoBoard, PowerSaverNode, ReportingNode, pb_get
 from harness import SHOTS, check, run
 
 
@@ -294,6 +294,20 @@ def a_managed_meshtastic_node_is_left_alone(t):
     n = ReportingNode(managed=True); EspBoard(t.bus, "ESP32-S3", 8, "cp210x", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.press("reporting", scroll=True); text = t.watch.until("Test Node One", 40); check("Managed node" in text, "it says who is in charge"); p.press("wifi", scroll=True); time.sleep(0.4); check(not p.by("review"), "and nothing can be changed")
 
 
+# ---- a MeshOMatic Conduit ----
+
+def a_conduit_is_set_up_and_ready_to_claim(t):
+    n = ConduitSim(stalls={"time ": 10}); b = EspBoard(t.bus, "ESP32-S3", 16, "native", n).plug(); t.watch.until("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); text = t.watch.until("Set up this Conduit", 60); check("It has a setup of its own" in text, "node settings knows a Conduit"); n.told = False; b.press_reset(); p.press("setUpConduit")
+    t.watch.until("New: fill in", 90); p.press("write"); text = p.wait_for("Something needs filling in"); check("region" in text.lower() or "radio" in text.lower(), "an empty form is not written"); p.tap("^Back to the form$", scroll=False); check(not [c for c in n.commands if c.startswith("set ")], "and nothing has been sent"); p.shot(os.path.join(SHOTS, "conduit-form.png"))
+    p.press("preset", scroll=True); time.sleep(0.6); p.tap("^(USA / Canada.*|Canada)$", scroll=True); time.sleep(0.4); retype("region", "den"); retype("name", "Garage"); retype("password", "hill7top"); retype("lat", "48.8584"); retype("lon", "2.2945"); retype("ssid", "Bran"); retype("psk", "wrong horse")
+    p.press("write"); text = t.watch.until("cannot find that Wi-Fi", 120); check("Everything else is written" in text and n.settings["mqtt.iata"] == "DEN", "it is slow to answer and the network is mistyped: only the network is complained of"); retype("ssid", "Barn")
+    p.press("write"); text = t.watch.until("did not let it in", 90); check("Everything else is written" in text, "a wrong Wi-Fi password is told apart"); check("horse" not in text.split("Wi-Fi password")[0], "and not repeated")
+    retype("psk", "correct horse"); p.press("write"); text = t.watch.until("Last step: make it yours", 120); p.shot(os.path.join(SHOTS, "conduit-claim.png")); check("K7Q 2ZP" in text, "its code was caught while it started, and is shown"); check("192.168.1.57" in text and "Garage is online" in text, "it is online")
+    check((n.settings["radio"], n.settings["mqtt.iata"], n.settings["name"], n.password, n.settings["mqtt.tx"]) == ("910.525,62.5,7,5", "DEN", "Garage", "hill7top", "on"), "it has everything"); check("reboot" in n.commands and not [c for c in n.commands if c.startswith("!!")], "it was restarted, and no secret was asked for")
+    p.tap("^Log$"); time.sleep(0.6); text = p.words(); check(not any(x in text.split("Log")[-1] for x in ("Barn", "Bran", "horse", "hill7top", "48.8", "2.29", "K7Q")), "the log names no network, password, place or code")
+    p.back(); p.wait_for("ESP32 board"); p.tap("^Node settings$"); p.tap("^Connect$"); t.watch.until("Set up this Conduit", 60); p.press("setUpConduit"); t.watch.until("Write it and go online", 90); n.told = True; p.press("write"); text = t.watch.until("Last step: make it yours", 150); check("K7Q 2ZP" in text, "the code is still known, though the board said it only once"); check("claimed it already" in text, "and it may have been claimed since")
+
+
 # ---- console ----
 
 def the_console(t):
@@ -450,4 +464,4 @@ def stopping_part_way(t):
     text, _ = f.flash(t.watch, during=stop, expect="It did not work"); check("Stopped part-way" in text and "flashed again" in text, "it says how things stand")
 
 
-if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to a_mesh_on_spreading_factor_ten a_new_node_is_taken_through_its_first_steps a_node_in_use_is_not_taken_for_a_new_one an_nrf52_node an_observer_that_starts_slowly a_broker_is_looked_into_and_changed an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found a_meshtastic_node_reports_to_a_map a_meshtastic_board_without_wifi_uses_a_phone a_managed_meshtastic_node_is_left_alone the_console the_guide_reads_the_chip_and_hands_over_the_board the_board_the_firmware_names_comes_first the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")
+if __name__ == "__main__": run(globals(), "settings_are_read_changed_and_read_back a_radio_preset_and_a_restart the_path_hash_is_advised_and_changed_with_one_tap a_refused_setting_stays_in_the_form turning_the_phone_keeps_what_was_typed a_board_pulled_out_is_noticed other_firmware_is_named a_board_that_only_talks_when_asked_to a_mesh_on_spreading_factor_ten a_new_node_is_taken_through_its_first_steps a_node_in_use_is_not_taken_for_a_new_one an_nrf52_node an_observer_that_starts_slowly a_broker_is_looked_into_and_changed an_observer_is_set_up a_text_setting_can_be_cleared power_saving_is_set_up receiver_sleep_by_level_and_by_time plain_firmware_shows_no_power_extras a_key_that_starts_as_wished stopping_a_long_search nothing_goes_online_unasked a_place_is_picked_on_the_map where_i_am_now_asks_first observers_can_be_found a_meshtastic_node_reports_to_a_map a_meshtastic_board_without_wifi_uses_a_phone a_managed_meshtastic_node_is_left_alone a_conduit_is_set_up_and_ready_to_claim the_console the_guide_reads_the_chip_and_hands_over_the_board the_board_the_firmware_names_comes_first the_guide_asks_the_firmware a_release_zip_for_an_esp32_board a_release_zip_for_an_nrf52_board copying_to_a_pico flashing_goes_on_with_the_app_away_and_the_screen_off swiped_away_while_flashing cut_off_while_flashing stopping_part_way")

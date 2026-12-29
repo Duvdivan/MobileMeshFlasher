@@ -12,7 +12,7 @@ import org.mobilemeshflasher.core.esp.PartitionTable
 import org.mobilemeshflasher.core.esp.EspRomLoader
 
 /** Writes firmware to an ESP32 board through its ROM bootloader, checking first and verifying after. */
-class EspJob(private val usb: UsbAccess, private val run: RunTracker) {
+class EspJob(private val usb: UsbAccess, private val run: RunTracker, /** Steps that come after this job's own. */ private val then: List<FlashStep> = emptyList()) {
 
     /** A step's name for one of the files: the main one, or Meshtastic's two extras by what they are. */
     private fun titleOf(write: EspWrite, first: Boolean): String = when {
@@ -26,6 +26,7 @@ class EspJob(private val usb: UsbAccess, private val run: RunTracker) {
         if (a.erases) add(FlashStep(ERASE, 3f * flashMb))
         a.plan!!.forEachIndexed { i, w -> add(FlashStep(titleOf(w, i == 0), 1f + w.data.size / 115_000f)) }
         add(FlashStep(RESTART, 1f))
+        addAll(then)
     }
 
     suspend fun flash(a: Assessment) {

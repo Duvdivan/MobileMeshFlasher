@@ -57,6 +57,7 @@ import org.mobilemeshflasher.app.console.ConsoleViewModel
 import org.mobilemeshflasher.app.flash.Unsure
 import org.mobilemeshflasher.app.identify.IdentifyViewModel
 import org.mobilemeshflasher.app.map.OpenStreetMap
+import org.mobilemeshflasher.app.node.ConduitViewModel
 import org.mobilemeshflasher.app.node.NodeViewModel
 import org.mobilemeshflasher.app.node.ReportingViewModel
 import org.mobilemeshflasher.core.BoardChoice
@@ -67,7 +68,7 @@ import org.mobilemeshflasher.core.Lookalikes
 import org.mobilemeshflasher.core.Publisher
 import org.mobilemeshflasher.core.meshcore.MeshCoreFields
 
-private enum class Place { FLASH, NODE, CONSOLE, IDENTIFY, BOARDS, PRESETS, MAP, BROKER, REPORTING, DOWNLOAD }
+private enum class Place { FLASH, NODE, CONSOLE, IDENTIFY, BOARDS, PRESETS, MAP, BROKER, REPORTING, CONDUIT, DOWNLOAD }
 
 /** The screens that open on top of the node settings and come back to them. */
 private val overNode = setOf(Place.PRESETS, Place.MAP, Place.BROKER)
@@ -101,6 +102,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     val console = viewModel<ConsoleViewModel>()
     val identify = viewModel<IdentifyViewModel>()
     val reporting = viewModel<ReportingViewModel>()
+    val conduit = viewModel<ConduitViewModel>()
 
     val a by flasher.assessment.collectAsStateWithLifecycle()
     val run by flasher.run.collectAsStateWithLifecycle()
@@ -137,6 +139,8 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
     /** The screen that wants to go online, while the person is being asked; [Place.FLASH] when the switch itself was tapped. */
     var wantsOnline by rememberSaveable { mutableStateOf<Place?>(null) }
     var publisher by rememberSaveable { mutableStateOf(Publisher.MESHCORE) }
+    /** The screen that opened the map, and gets the place picked on it. */
+    var mapFor by rememberSaveable { mutableStateOf(Place.NODE) }
     /** Which of an observer's brokers is being chosen. */
     var slot by rememberSaveable { mutableStateOf(1) }
     val keeper = rememberSaveableStateHolder()
@@ -146,10 +150,13 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
         if (place == Place.NODE && to !in overNode) node.release()
         if (place == Place.CONSOLE) console.disconnect()
         if (place == Place.REPORTING) reporting.release()
+        if (place == Place.CONDUIT || place == Place.MAP && mapFor == Place.CONDUIT) conduit.release()
         // a screen that is left for good starts afresh next time; the main one, and settings behind the presets, keep their place
         if (place != Place.FLASH && to == Place.FLASH) keeper.removeState(place.name)
         place = to
     }
+
+    fun closeMap() { keeper.removeState(Place.MAP.name); place = mapFor }
 
     /** Opens a screen that is no use offline, once the person has agreed to that. */
     fun goOnline(to: Place) { if (!online) wantsOnline = to else if (to == Place.MAP) place = to else if (to != place) go(to) }
@@ -185,9 +192,15 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                     val lines by node.log.lines.collectAsStateWithLifecycle()
                     NodeScreen(s, node, lines, NodeActions(
                         load = { loadSettings.launch(anything) }, save = { if (node.typedSecrets.isNotEmpty()) askPassword = true else { withPassword = false; saveSettings.launch(node.fileName()) } },
-                        copy = { label, text, secret -> context.copy(label, text, secret) }, presets = { place = Place.PRESETS }, map = { goOnline(Place.MAP) }, broker = { slot = it; place = Place.BROKER }, observer = { publisher = Publisher.OBSERVER; goOnline(Place.DOWNLOAD) }, reporting = { go(Place.REPORTING); reporting.connect() }, console = { go(Place.CONSOLE) },
+                        copy = { label, text, secret -> context.copy(label, text, secret) }, presets = { place = Place.PRESETS }, map = { mapFor = Place.NODE; goOnline(Place.MAP) }, broker = { slot = it; place = Place.BROKER }, observer = { publisher = Publisher.OBSERVER; goOnline(Place.DOWNLOAD) }, reporting = { go(Place.REPORTING); reporting.connect() }, conduit = { go(Place.CONDUIT); conduit.connect() }, console = { go(Place.CONSOLE) },
                         copyLog = { context.copy("Log", node.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher settings log", node.log.toShare()) },
                     )) { go(Place.FLASH) }
+                }
+                Place.CONDUIT -> {
+                    val s by conduit.state.collectAsStateWithLifecycle()
+                    val lines by conduit.log.lines.collectAsStateWithLifecycle()
+                    ConduitScreen(s, conduit, lines, ConduitActions({ mapFor = Place.CONDUIT; goOnline(Place.MAP) }, { context.browse(it) }, { label, text -> context.copy(label, text) },
+                        { context.copy("Log", conduit.log.toShare()) }, { context.share("Mobile Mesh Flasher Conduit log", conduit.log.toShare()) })) { go(Place.FLASH) }
                 }
                 Place.REPORTING -> {
                     val s by reporting.state.collectAsStateWithLifecycle()
@@ -208,8 +221,9 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                 }
                 Place.MAP -> {
                     val s by node.state.collectAsStateWithLifecycle()
-                    BackHandler { keeper.removeState(Place.MAP.name); place = Place.NODE }
-                    MapScreen(app.map, s.place, { context.browse(OpenStreetMap.CREDIT_URL) }, { node.setPlace(it); keeper.removeState(Place.MAP.name); place = Place.NODE }) { keeper.removeState(Place.MAP.name); place = Place.NODE }
+                    val c by conduit.state.collectAsStateWithLifecycle()
+                    BackHandler { closeMap() }
+                    MapScreen(app.map, if (mapFor == Place.CONDUIT) c.place else s.place, { context.browse(OpenStreetMap.CREDIT_URL) }, { if (mapFor == Place.CONDUIT) conduit.setPlace(it) else node.setPlace(it); closeMap() }) { closeMap() }
                 }
                 Place.DOWNLOAD -> {
                     val asking by identify.state.collectAsStateWithLifecycle()
@@ -247,6 +261,7 @@ fun Root(app: App, showRisk: Boolean, onRiskRead: () -> Unit) {
                 stop = flasher::stop, seen = flasher::markSeen, done = flasher::dismissRun, again = { flasher.dismissRun(); flasher.flash() },
                 settings = { flasher.dismissRun(); go(Place.NODE); node.connect() },
                 reporting = { flasher.dismissRun(); go(Place.REPORTING); reporting.connect() },
+                conduit = { flasher.dismissRun(); go(Place.CONDUIT); conduit.connect() },
                 firmware = { flasher.dismissRun(); flasher.clearFile(); if (online) { publisher = Publisher.MESHCORE; go(Place.DOWNLOAD) } else { go(Place.FLASH); pickFile.launch(anything) } },
                 copyLog = { context.copy("Log", flasher.log.toShare()) }, shareLog = { context.share("Mobile Mesh Flasher log", flasher.log.toShare()) },
             ))

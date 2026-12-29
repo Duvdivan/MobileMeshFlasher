@@ -63,7 +63,7 @@ import org.mobilemeshflasher.app.flash.NextStep
 import org.mobilemeshflasher.app.flash.Outcome
 import org.mobilemeshflasher.app.flash.StepState
 
-class RunActions(val stop: () -> Unit, /** The result is on the screen. */ val seen: () -> Unit, val done: () -> Unit, val again: () -> Unit, val settings: () -> Unit, val reporting: () -> Unit, val firmware: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
+class RunActions(val stop: () -> Unit, /** The result is on the screen. */ val seen: () -> Unit, val done: () -> Unit, val again: () -> Unit, val settings: () -> Unit, val reporting: () -> Unit, val conduit: () -> Unit, val firmware: () -> Unit, val copyLog: () -> Unit, val shareLog: () -> Unit)
 
 /** A flash under way, and then how it ended. It takes the whole screen: nothing else should be done meanwhile. [asked]: Android wants an answer about the board. */
 @Composable
@@ -227,9 +227,10 @@ private fun Ending(run: FlashRun, act: RunActions) = Column(Modifier.fillMaxWidt
         else -> {}
     }
     when (run.next) {
-        NextStep.NODE_SETTINGS, NextStep.FLASH_FIRMWARE -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        NextStep.NODE_SETTINGS, NextStep.CONDUIT, NextStep.FLASH_FIRMWARE -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SideButton("Done", Modifier.weight(0.7f).height(54.dp).tag("done"), onClick = act.done)
             if (run.next == NextStep.NODE_SETTINGS) MainButton("Set up this node", Modifier.weight(1f), Icon.Sliders, onClick = act.settings)
+            else if (run.next == NextStep.CONDUIT) MainButton("Set up this Conduit", Modifier.weight(1f).tag("setUpConduit"), Icon.Sliders, onClick = act.conduit)
             else MainButton("Choose firmware", Modifier.weight(1f), Icon.File, onClick = act.firmware)
         }
         else -> MainButton("Done", Modifier.fillMaxWidth().tag("done"), onClick = act.done)

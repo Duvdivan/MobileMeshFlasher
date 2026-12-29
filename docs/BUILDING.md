@@ -51,6 +51,7 @@ Some tests also run against real files, when a folder of them is named in the en
 | `MOBILEMESHFLASHER_MESHTASTIC_FILES` | the address planned for each file of an install equals the one in Meshtastic's own `.mt.json` manifest |
 | `MOBILEMESHFLASHER_MESHTASTIC_ZIPS` | every board in every release zip is picked and placed as its manifest says (73 ESP32 boards in release 2.7.26) |
 | `MOBILEMESHFLASHER_COMMUNITY_FIRMWARE` | community builds are in a form the app takes |
+| `MOBILEMESHFLASHER_CONDUIT` | what MeshOMatic really gives is understood: `catalog.json`, `presets.json`, `parts.json`, and its files as `head.bin` and `app.bin` |
 
 ## Simulated boards
 
@@ -62,8 +63,8 @@ It works because the emulator's kernel has a USB/IP client. A small program in t
 kernel a network connection, and `usbip.py` answers on the other end as a USB device would. `boards.py` has the
 boards: ESP32 boards with a CP210x, a CH340, the chip's own port, or a port run by the firmware, with a ROM
 bootloader and flash behind it; and nRF52 boards with an Adafruit-style bootloader. They run a MeshCore node, a
-MeshCore companion, an observer, a PowerSaving build or a Meshtastic node that keeps its settings, and can be told to misbehave: lose an answer, corrupt a byte, turn
-firmware down, or have the cable pulled part-way.
+MeshCore companion, an observer, a PowerSaving build, a MeshOMatic Conduit or a Meshtastic node that keeps its settings, and
+can be told to misbehave: lose an answer or give it late, corrupt a byte, turn firmware down, or have the cable pulled part-way.
 
 ```
 # once: an emulator image that allows `adb root` (Google APIs, not Google Play), started with a free port 5554

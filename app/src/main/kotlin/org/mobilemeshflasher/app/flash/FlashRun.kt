@@ -20,7 +20,7 @@ data class FlashStep(
 enum class Outcome { SUCCESS, UNSURE, FAILED }
 
 /** What is worth doing once a run has ended. */
-enum class NextStep { NOTHING, NODE_SETTINGS, MESHCORE_APP, MESHTASTIC_APP, FLASH_FIRMWARE }
+enum class NextStep { NOTHING, NODE_SETTINGS, CONDUIT, MESHCORE_APP, MESHTASTIC_APP, FLASH_FIRMWARE }
 
 /** A flashing run, from its first step to its result. */
 data class FlashRun(

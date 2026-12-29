@@ -67,6 +67,8 @@ data class NodeState(
     val revealedKey: String? = null,
     /** What answered is a Meshtastic node, for which there is a screen of its own. */
     val isMeshtastic: Boolean = false,
+    /** What answered is a MeshOMatic Conduit, for which there is one too. */
+    val isConduit: Boolean = false,
     /** The public key a node reported after its key was changed, until the screen has shown it. */
     val newPublicKey: String? = null,
 ) {
@@ -178,16 +180,17 @@ class NodeViewModel(app: Application) : AndroidViewModel(app) {
         val running = FirmwareTalk.identify(opened, restarted)
         if (running !is Running.CommandLine) {
             closeLink()
-            _state.update { it.copy(isMeshtastic = running is Running.Meshtastic) }
+            _state.update { it.copy(isMeshtastic = running is Running.Meshtastic, isConduit = running is Running.Conduit) }
             throw FlashException(when (running) {
                 is Running.Companion -> "This board is running MeshCore companion firmware (${listOfNotNull(running.info.board, running.info.version).joinToString(", ")}). Companions are set up from the MeshCore app; this screen is for repeaters, room servers and sensors."
+                is Running.Conduit -> "This board is a MeshOMatic Conduit. It has a setup of its own."
                 is Running.Meshtastic -> "${MeshtasticHardware.describe(running.info)} This screen is for MeshCore repeaters, room servers and sensors. A Meshtastic node is set up from the Meshtastic app, except that this app can have it report to a map."
                 else -> if (restarted) "The board is back on the cable, but its command line has not answered yet. Some nodes take a while to start: tap Connect in a moment." else "The board is connected, but no MeshCore command line answered. Repeater, room server and sensor firmware have one. A Bluetooth companion does not: set it up from the MeshCore app. If the board has only just restarted, wait a few seconds and try again. If its firmware saves power, its USB port may be asleep: press RESET and connect within two minutes."
             })
         }
         val node = NodeConfig(running.cli)
         config = node
-        _state.update { it.copy(isMeshtastic = false) }
+        _state.update { it.copy(isMeshtastic = false, isConduit = false) }
         status("Reading its settings…")
         val info = node.info()
         val fields = MeshCoreFields.forNode(info.role, node.observerFields())

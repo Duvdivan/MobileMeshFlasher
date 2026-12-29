@@ -27,6 +27,9 @@ import org.mobilemeshflasher.core.UsbBoard
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
+/** The person said no to Android's question about using the board, or left it unanswered. */
+class NoAccessException(message: String) : FlashException(message)
+
 /** Finds boards on the phone's USB port, gets the user's permission to use them, and opens their serial ports. */
 class UsbAccess(private val context: Context, private val foreground: Foreground) {
     private val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -101,7 +104,7 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
     private suspend fun ask(device: UsbDevice): Boolean {
         systemQuestion(device)?.let { return it }
         return withTimeoutOrNull(ANSWER_MS) { request(device) }
-            ?: throw FlashException("Android's question about using the board was not answered, so nothing was done.")
+            ?: throw NoAccessException("Android's question about using the board was not answered, so nothing was done.")
     }
 
     /** Waits for Android's own question about [device] to come and go. True if access was given, false if the board left, null if it has still to be asked for. */
@@ -117,7 +120,7 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
                 val answered = foreground.coveredAt > appeared && now - inFront > SETTLE_MS
                 if (answered || now - appeared > SYSTEM_QUESTION_MS) return null
             }
-            if (now - began > ANSWER_MS) throw FlashException("Android's question about using the board was not answered, so nothing was done.")
+            if (now - began > ANSWER_MS) throw NoAccessException("Android's question about using the board was not answered, so nothing was done.")
             delay(100)
         }
     }
@@ -153,7 +156,7 @@ class UsbAccess(private val context: Context, private val foreground: Foreground
     suspend fun open(board: UsbBoard): UsbSerialLink {
         val device = manager.deviceList[board.path] ?: throw FlashException("The board left USB. Check the cable, then try again.")
         if (!obtain(device)) {
-            throw FlashException(if (isPresent(board)) "Android was not allowed to use the board, so nothing was done." else "The board left USB. Check the cable, then try again.")
+            throw if (isPresent(board)) NoAccessException("Android was not allowed to use the board, so nothing was done.") else FlashException("The board left USB. Check the cable, then try again.")
         }
         // the one name of a board that no firmware can have changed
         if (board.nrfState == BootState.BOOTLOADER && board.productName != null) serialOf(board)?.let { memory.sawBootloader(it, board.productName!!) }

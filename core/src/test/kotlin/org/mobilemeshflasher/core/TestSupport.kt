@@ -15,6 +15,21 @@ class FakeClock : Clock {
     override fun sleep(ms: Long) { t += ms; slept += ms }
 }
 
+/** [node], but one that is busy for a while on certain commands: it does what it is told, and gives its answers late and in order. [stalls] is by how a command starts, in milliseconds. */
+class LateLink(private val node: SerialLink, private val clock: FakeClock, private val stalls: MutableMap<String, Long>) : SerialLink by node {
+    private var until = 0L
+    override fun write(data: ByteArray) {
+        val sent = String(data, Charsets.UTF_8)
+        stalls.keys.firstOrNull { sent.startsWith(it) }?.let { until = maxOf(until, clock.now()) + stalls.remove(it)!! }
+        node.write(data)
+    }
+    override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+        val n = if (clock.now() < until) 0 else node.read(buffer, timeoutMs)
+        if (n == 0) clock.sleep(timeoutMs.toLong())
+        return n
+    }
+}
+
 /** Records everything written; [onWrite] decides what the "board" answers. */
 open class FakeLink(private val onWrite: (ByteArray) -> ByteArray = { ByteArray(0) }) : SerialLink {
     val written = ByteArrayOutputStream()

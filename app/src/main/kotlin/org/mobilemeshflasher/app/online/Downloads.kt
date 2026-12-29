@@ -17,6 +17,10 @@ import org.mobilemeshflasher.core.FirmwareBundle
 import org.mobilemeshflasher.core.FirmwareFeed
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.Offer
+import org.mobilemeshflasher.core.conduit.ConduitCatalog
+import org.mobilemeshflasher.core.conduit.ConduitFeed
+import org.mobilemeshflasher.core.conduit.ConduitPreset
+import org.mobilemeshflasher.core.offer
 import org.mobilemeshflasher.core.PartAccess
 import org.mobilemeshflasher.core.Publisher
 import org.mobilemeshflasher.core.Release
@@ -59,6 +63,8 @@ class Downloads(context: Context, private val web: Web) {
             val shelf = try {
                 val offers = offersOf(publisher)
                 if (offers.isEmpty()) Shelf.Failed("Its list has no finished release in a form this app knows.") else Shelf.Ready(offers)
+            } catch (e: FlashException) {
+                Shelf.Failed(e.message!!)
             } catch (e: JSONException) {
                 Shelf.Failed("Its list came in a form this app does not understand.")
             } catch (e: IOException) {
@@ -73,6 +79,7 @@ class Downloads(context: Context, private val web: Web) {
         Publisher.ZEPHCORE -> FirmwareFeed.zephCore(releases(publisher, 3))
         Publisher.OTAFIX -> FirmwareFeed.otafix(releases(publisher, 4))
         Publisher.OBSERVER -> FirmwareFeed.observer(observerReleases())
+        Publisher.CONDUIT -> conduits().boards.map { it.offer() }
         Publisher.MESHTASTIC -> {
             // test releases come thick and fast, so the stable one can be well down the list; GitHub knows it as the latest
             val release = FirmwareFeed.meshtasticRelease(listOf(release(JSONObject(github("https://api.github.com/repos/${publisher.repo}/releases/latest")))))
@@ -82,6 +89,23 @@ class Downloads(context: Context, private val web: Web) {
                 FirmwareFeed.meshtastic(release, targets.map { it.getString("board") to it.getString("platform") })
             }
         }
+    }
+
+    @Volatile private var conduitList: ConduitCatalog? = null
+
+    /** What MeshOMatic says about Conduits: the boards, their limits, and what it wants read first. Asked for once. Call off the main thread. */
+    fun conduits(): ConduitCatalog = conduitList ?: ConduitFeed.catalog(String(web.get(ConduitFeed.CATALOG, staleWillDo = true), Charsets.UTF_8)).also { conduitList = it }
+    fun conduitPresets(): List<ConduitPreset> = ConduitFeed.presets(String(web.get(ConduitFeed.PRESETS, staleWillDo = true), Charsets.UTF_8))
+
+    /** A Conduit comes in pieces, each checked against the sum the site lists for it. */
+    private fun conduit(offer: Offer, progress: (Long, Long) -> Unit): Fetched {
+        val all = conduits()
+        val board = all.boards.first { it.id == offer.word }
+        val parts = ConduitFeed.parts(String(web.get(ConduitFeed.partsUrl(board.id, board.channel)), Charsets.UTF_8))
+        val whole = parts.sumOf { it.size.toLong() }
+        var before = 0L
+        val pieces = parts.map { p -> web.download(p.url, MOST) { done, _ -> progress(before + done, whole) }.also { before += it.size } }
+        return Fetched(Firmware(offer.file.name, ConduitFeed.join(parts, pieces), all.notice), emptyList(), emptyList(), false)
     }
 
     private fun github(url: String) = String(web.get(url, staleWillDo = true, mapOf("Accept" to "application/vnd.github+json")), Charsets.UTF_8)
@@ -101,7 +125,7 @@ class Downloads(context: Context, private val web: Web) {
     /** Fetches [offer], or takes it from the phone if it is there. [progress] gets the bytes so far and in all, 0 for not known. Call off the main thread. */
     fun fetch(offer: Offer, progress: (Long, Long) -> Unit): Fetched {
         recall(offer)?.let { return it }
-        val fetched = if (offer.target != null) fromZip(offer, offer.target!!, progress) else {
+        val fetched = if (offer.publisher == Publisher.CONDUIT) conduit(offer, progress) else if (offer.target != null) fromZip(offer, offer.target!!, progress) else {
             val bytes = web.download(offer.file.url, MOST, progress)
             offer.file.sha256?.let { wanted ->
                 val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
@@ -129,7 +153,7 @@ class Downloads(context: Context, private val web: Web) {
         val dir = File(folder, offer.key).apply { deleteRecursively(); mkdirs() }
         val files = listOf(f.main) + f.extras
         files.forEachIndexed { i, x -> File(dir, "$i").writeBytes(x.bytes) }
-        File(dir, LIST).writeText(JSONObject().put("files", JSONArray(files.map { it.name })).put("notes", JSONArray(f.notes)).toString())
+        File(dir, LIST).writeText(JSONObject().put("files", JSONArray(files.map { it.name })).put("notes", JSONArray(f.notes)).put("notice", f.main.notice).toString())
         // the oldest go once there is a good deal
         val all = folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }
         var total = 0L
@@ -143,7 +167,7 @@ class Downloads(context: Context, private val web: Web) {
         val dir = File(folder, offer.key)
         val list = JSONObject(File(dir, LIST).readText())
         val names = list.getJSONArray("files").let { a -> (0 until a.length()).map(a::getString) }
-        val files = names.mapIndexed { i, name -> Firmware(name, File(dir, "$i").readBytes()) }
+        val files = names.mapIndexed { i, name -> Firmware(name, File(dir, "$i").readBytes(), if (i == 0) list.optString("notice").ifEmpty { null } else null) }
         Fetched(files.first(), files.drop(1), list.getJSONArray("notes").let { a -> (0 until a.length()).map(a::getString) }, true)
     } catch (_: Exception) {
         null

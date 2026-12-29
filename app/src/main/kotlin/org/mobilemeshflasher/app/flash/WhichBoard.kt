@@ -100,6 +100,7 @@ class WhichBoard(private val usb: UsbAccess, private val scope: CoroutineScope, 
                     opened.setBaudRate(115200)
                     opened.setDtr(true)
                     when (val running = FirmwareTalk.identify(opened)) {
+                        is Running.Conduit -> null
                         is Running.CommandLine -> (running.cli.send("board") as? MeshCli.Reply.Text)?.text
                         is Running.Companion -> running.info.board
                         is Running.Meshtastic -> MeshtasticHardware.modelOf(running.info)

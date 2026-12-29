@@ -44,7 +44,7 @@ import java.time.format.FormatStyle
 fun AskOnline(onYes: () -> Unit, onNo: () -> Unit) =
     Sheet("Let the app use the internet?", onNo, Icon.Cloud, buttons = { SideButton("Not now", Modifier.weight(1f), onClick = onNo); MainButton("Allow", Modifier.weight(1f).tag("allowOnline"), onClick = onYes) }) {
         Body("It is offline unless you allow this, and then goes online only for these two things, when you use them:")
-        Body("•  Firmware: lists and files from the projects' own release pages, on GitHub and on the observer project's server.")
+        Body("•  Firmware: lists and files from the projects' own pages, on GitHub, on the observer project's server and on MeshOMatic.")
         Body("•  The map: pictures and place search from OpenStreetMap.")
         Body("Nothing about you, your boards or your nodes is sent. Like any website, those servers see your phone's internet address, and which file or part of the map it asks for.")
         Small("You can switch this off again at the bottom of the main screen.")
@@ -76,7 +76,7 @@ fun DownloadScreen(a: Assessment, asking: IdentifyState, onAsk: () -> Unit, down
     val likely = remember(a) { likelyBoards(a) }
     val matching = shown.filter { o -> likely.any(o::fits) }
 
-    fun row(o: Offer) = Pick(o.title, listOfNotNull("v${o.version}".takeIf { o.version.firstOrNull()?.isDigit() == true } ?: o.version, day(o.published), size(o), "on this phone".takeIf { o.key in kept }).joinToString("  ·  "),
+    fun row(o: Offer) = Pick(o.title, listOfNotNull("v${o.version}".takeIf { o.version.firstOrNull()?.isDigit() == true } ?: o.version, day(o.published), o.remark, size(o), "on this phone".takeIf { o.key in kept }).joinToString("  ·  "),
         "${o.title} ${o.word} ${o.board?.label.orEmpty()} ${o.board?.aliases.orEmpty().joinToString(" ")} ${o.board?.maker.orEmpty()}".lowercase().replace('_', ' '), false) { onFetch(o) }
 
     PickList("Get the latest firmware", "Tap your board to download it", "Search the boards",
@@ -87,13 +87,13 @@ fun DownloadScreen(a: Assessment, asking: IdentifyState, onAsk: () -> Unit, down
             if (makers.size > 1) Chips("From") {
                 for (p in makers) {
                     Filter(p.label, publisher == p, Modifier.tag("from.${p.name}")) { publisher = p }
-                    if (p == Publisher.OBSERVER) Filter("EasySkyMesh", publisher == null, Modifier.tag("from.EASYSKYMESH")) { publisher = null }
+                    if (p == Publisher.CONDUIT) Filter("EasySkyMesh", publisher == null, Modifier.tag("from.EASYSKYMESH")) { publisher = null }
                 }
             }
             if (roles.size > 1) Chips("For a") { for (r in roles) Filter(r.label, r == role) { wanted = r } }
             publisher?.let { p ->
                 Small(p.about, modifier = Modifier.padding(top = 6.dp))
-                Small("Made by ${p.by}. See its page on GitHub", Ink.Blue, Modifier.fillMaxWidth().clickable(onClickLabel = "Open its page", role = Role.Button) { onSite(p.home) }.tag("madeBy").padding(vertical = 5.dp))
+                Small("Made by ${p.by}. See its page", Ink.Blue, Modifier.fillMaxWidth().clickable(onClickLabel = "Open its page", role = Role.Button) { onSite(p.home) }.tag("madeBy").padding(vertical = 5.dp))
             }
             AskFirmwareRow(a, asking, onAsk)
         },

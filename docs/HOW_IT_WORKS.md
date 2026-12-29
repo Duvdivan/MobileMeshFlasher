@@ -13,6 +13,7 @@ The front page says what the app does. This is how, and why it does it that way.
 - [Staying alive during a flash](#staying-alive-during-a-flash)
 - [Android's questions about USB](#androids-questions-about-usb)
 - [Node settings](#node-settings)
+- [MeshOMatic Conduits](#meshomatic-conduits)
 - [Meshtastic nodes that report to a map](#meshtastic-nodes-that-report-to-a-map)
 - [Telling what is running](#telling-what-is-running)
 - [Identifying a board](#identifying-a-board)
@@ -197,6 +198,7 @@ It talks to these servers, over https only, and only while you use the feature:
 | --- | --- |
 | `api.github.com`, `github.com` and where that sends downloads | the release lists and files of MeshCore, Meshtastic, ZephCore and OTAFIX |
 | `observer-fw.gessaman.com` | the observer project's own list and files |
+| `map.meshomatic.net` | MeshOMatic's list of boards for its Conduit firmware, its radio presets, and the firmware |
 | `tile.openstreetmap.org` | the map's pictures: the squares in view, two at a time |
 | `nominatim.openstreetmap.org` | looking up a place by name, when you ask for it |
 
@@ -307,6 +309,30 @@ bytes. Such a key is as strong as any other. The search works without a node on 
 The regional radio presets are a snapshot of MeshCore's community list. The app does not refresh them; check a preset
 against your local mesh.
 
+**Answers are matched to their questions.** A node that is busy, say with looking for a Wi-Fi network, answers late but in
+order. MeshCore gives back each command before its answer, so the app takes only an answer that comes after the command it
+sent. Earlier versions took the next answer that came, and one late one made every later one look wrong.
+
+## MeshOMatic Conduits
+
+A Conduit is a repeater that also connects its mesh to the [MeshOMatic](https://map.meshomatic.net) site. The app does what
+the site's own flasher does over USB, and stops where the account begins.
+
+- **Installing.** The site's list says which boards the firmware is for, how well tried it is on each, and which pieces make
+  up an installation. Each piece is checked against the SHA-256 the site gives. They become one full image, which goes onto
+  a completely erased board, as it does with a fresh installation from the site. Station G2 and G3 are left
+  out: MeshOMatic wants checks made on those that this app does not do.
+- **The first start.** A Conduit prints its pairing code once, when it makes it, and cannot be asked for it later. So the app
+  stays on the line until the board has started, up to a minute and a half. The code changes every hour. It is kept on the
+  phone for that long, and is never written to the log, since anyone who has it can claim the board.
+- **Setting it up.** Radio preset with its transmit time limit, region code, power, name, admin password, place, and Wi-Fi.
+  Everything but the Wi-Fi is written and read back first. Then it joins the network, and the app says whether it cannot
+  find the network or was not let in. At the end it is restarted, and has to come back online by itself.
+- **Claiming it** happens on the site, with the code and an account there. The app never asks for that account.
+
+If the board says that its storage or its radio has failed, the app passes that on. The code is in
+`core/.../conduit/`.
+
 ## Meshtastic nodes that report to a map
 
 A Meshtastic node with Wi-Fi can pass on what it hears to an MQTT server, with the firmware it has. Meshtastic's own map
@@ -416,12 +442,19 @@ some phones.
 
 ## What has run on real boards
 
-On the owner's phone, in December 2026. With version 2.1:
+On the owner's phone, in December 2026. With a test build of version 2.3:
+
+- **A MeshOMatic Conduit**, on a Heltec V4.3: downloaded in the app, erased (52 seconds), written (13 seconds), checked, set
+  up, joined to Wi-Fi, restarted, and claimed on the site from the same phone. The site confirms that it works. One of its
+  answers came late, which made the app say that nothing had been accepted although all of it had. That is fixed since, and
+  so is the app missing the pairing code; those two fixes have only run on simulated boards.
+
+With version 2.1:
 
 - **An observer**, on an ESP32-S3 board with the chip's own USB: name, location, radio, power, Wi-Fi, region code, password
   and two more brokers, written in one go to observer firmware 1.19.0.3. MeshMapper and MeshOMatic both receive its
   reports. It took more than ten seconds to start again, and the app took it for a Meshtastic board meanwhile, which is
-  fixed in 2.2.
+  fixed since.
 
 With version 2.0:
 

@@ -1,6 +1,7 @@
 package org.mobilemeshflasher.app.usb
 
 import org.mobilemeshflasher.core.SerialLink
+import org.mobilemeshflasher.core.conduit.ConduitNode
 import org.mobilemeshflasher.core.meshcore.CompanionInfo
 import org.mobilemeshflasher.core.meshcore.CompanionSerial
 import org.mobilemeshflasher.core.meshcore.MeshCli
@@ -11,6 +12,8 @@ import org.mobilemeshflasher.core.meshtastic.MeshtasticSerial
 sealed class Running {
     /** MeshCore repeater, room server or sensor firmware, which has a text command line. */
     class CommandLine(val cli: MeshCli) : Running()
+    /** A MeshOMatic Conduit, which has the same command line and a setup of its own. */
+    class Conduit(val cli: MeshCli, val hardware: String) : Running()
     class Companion(val info: CompanionInfo) : Running()
     class Meshtastic(val info: MeshtasticInfo) : Running()
     /** Nothing answered in any way this app knows. */
@@ -27,12 +30,15 @@ object FirmwareTalk {
      */
     fun identify(link: SerialLink, restarted: Boolean = false): Running {
         val cli = MeshCli(link)
-        if (cli.isPresent(attempts = if (restarted) 25 else 3)) return Running.CommandLine(cli)
+        if (cli.isPresent(attempts = if (restarted) 25 else 3)) return if (restarted) Running.CommandLine(cli) else which(link, cli)
         if (restarted) return Running.Silent
         CompanionSerial(link).ask()?.let { return Running.Companion(it) }
         // by now a board that restarted when the port opened has had six seconds, so once is enough
         MeshtasticSerial(link).ask(attempts = 1, waitMs = 4000)?.let { return Running.Meshtastic(it) }
-        if (cli.isPresent(attempts = 2, afterOthers = true)) return Running.CommandLine(cli)
+        if (cli.isPresent(attempts = 2, afterOthers = true)) return which(link, cli)
         return Running.Silent
     }
+
+    /** A Conduit is told from MeshCore's own firmware by a command only it has. */
+    private fun which(link: SerialLink, cli: MeshCli): Running = ConduitNode(link).await(0)?.let { Running.Conduit(cli, it.hardware) } ?: Running.CommandLine(cli)
 }

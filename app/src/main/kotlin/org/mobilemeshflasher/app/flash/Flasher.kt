@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.mobilemeshflasher.app.node.NodeMemory
 import org.mobilemeshflasher.app.online.Downloads
 import org.mobilemeshflasher.app.usb.Foreground
 import org.mobilemeshflasher.app.usb.UsbAccess
@@ -36,6 +37,8 @@ import org.mobilemeshflasher.core.BootState
 import org.mobilemeshflasher.core.ChipFamily
 import org.mobilemeshflasher.core.DriveInfo
 import org.mobilemeshflasher.core.Firmware
+import org.mobilemeshflasher.core.FirmwareName
+import org.mobilemeshflasher.core.FirmwareRole
 import org.mobilemeshflasher.core.FlashException
 import org.mobilemeshflasher.core.FlashOptions
 import org.mobilemeshflasher.core.FlashSetup
@@ -90,6 +93,8 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
     private var loading: Job? = null
     private var forgetting: Job? = null
     @Volatile private var stopRequested = false
+    /** The erase was switched on by the kind of firmware, not by the person. */
+    private var erasesByItself = false
 
     init {
         loader.clearLeftovers()
@@ -251,7 +256,10 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
         val family = firmware.kind.family
         val stale = setup.value.choice?.board?.takeIf { family != null && it.family != family }
         if (stale != null) log.add("The board you chose (${stale.label}) does not take this kind of file, so the choice was cleared.")
-        setup.update { it.with(firmware = firmware, extras = extras, choice = if (stale != null) null else it.choice, options = it.options.copy(offset = null)) }
+        // a Conduit is installed on an erased board; what comes after it is not, unless that is asked for again
+        val conduit = FirmwareName.parse(firmware.name).role == FirmwareRole.CONDUIT
+        setup.update { it.with(firmware = firmware, extras = extras, choice = if (stale != null) null else it.choice, options = it.options.copy(offset = null, eraseFirst = if (conduit) true else if (erasesByItself) false else it.options.eraseFirst)) }
+        erasesByItself = conduit
     }
 
     /** Takes the files for [target] out of the open release zip, as if they had been picked by hand. */
@@ -329,8 +337,9 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
         if (!a.isReady || a.usesDrive) return
         start(a, "---- Flashing ${a.setup.firmware!!.name} to ${a.board!!.label} ----") { tracker ->
             if (a.board!!.family == ChipFamily.ESP32) {
-                EspJob(usb, tracker).flash(a)
-                Outcome.SUCCESS to "Written, and checked against the file. If the board does not restart by itself, press its RESET button."
+                val conduit = a.name?.role == FirmwareRole.CONDUIT
+                EspJob(usb, tracker, if (conduit) listOf(ConduitStart.STEP) else emptyList()).flash(a)
+                Outcome.SUCCESS to if (conduit) ConduitStart(usb, tracker, NodeMemory(context)).listen() else "Written, and checked against the file. If the board does not restart by itself, press its RESET button."
             } else {
                 NrfJob(usb, tracker).flash(a)
             }
@@ -405,6 +414,7 @@ class Flasher(private val context: Context, val usb: UsbAccess, val log: LogBook
     private fun nextStep(a: Assessment): NextStep = when {
         a.isBootloaderUpdate -> NextStep.FLASH_FIRMWARE
         a.name?.role?.hasCommandLine == true -> NextStep.NODE_SETTINGS
+        a.name?.role == FirmwareRole.CONDUIT -> NextStep.CONDUIT
         a.name?.project == "MeshCore" -> NextStep.MESHCORE_APP
         a.name?.project == "Meshtastic" -> NextStep.MESHTASTIC_APP
         else -> NextStep.NOTHING

@@ -59,7 +59,7 @@ class Watch:
 
     def until(self, pattern, timeout=60, never=None):
         self._first_question()
-        end = time.time() + timeout
+        end, look = time.time() + timeout, time.time() + 5
         while True:
             nodes = p.screen()
             q = p.android_asks(nodes)
@@ -69,6 +69,7 @@ class Watch:
             if re.search(pattern, text, re.I | re.S): return text
             if never and re.search(never, text, re.I | re.S): raise AssertionError(f"saw {never!r}:\n{text}")
             if time.time() > end: raise AssertionError(f"waited {timeout}s for {pattern!r}. On screen:\n{text}")
+            if time.time() > look: look = time.time() + 5; assert "FATAL EXCEPTION" not in p.crashes(), f"the app crashed while waiting for {pattern!r}"
             time.sleep(0.2)
 
 

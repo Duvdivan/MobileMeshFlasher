@@ -247,6 +247,34 @@ class MeshCoreConfigTest {
         assertEquals("ver", node.commands.last())
     }
 
+    /** Seen on a real board: one late answer, and every one after it was taken for the answer to the next question. */
+    @Test fun `an answer that comes late is never taken for that to another question`() {
+        for (stall in listOf(2_000L, 6_000L, 20_000L, 60_000L)) {
+            val node = FakeMeshNode().apply { settings["lat"] = "48.85"; settings["lon"] = "2.29" }; val clock = FakeClock()
+            val cli = MeshCli(LateLink(node, clock, mutableMapOf("get name" to stall)), clock); cli.send("ver")
+            val right = mapOf("name" to "RAK4631 Repeater", "lat" to "48.85", "lon" to "2.29", "tx" to "22", "repeat" to "on", "flood.max" to "64", "role" to "repeater")
+            for ((key, value) in right) when (val r = cli.get(key)) {
+                is MeshCli.Setting.Value -> assertEquals(value, r.value, "$key after $stall ms")
+                MeshCli.Setting.NoAnswer -> assertTrue(stall > 8000, "$key: it waits for a node that has been answering")
+                else -> throw AssertionError("$key: $r")
+            }
+            clock.sleep(stall)
+            for ((key, value) in right) assertEquals(value, (cli.get(key) as MeshCli.Setting.Value).value, "$key, once it has caught up")
+        }
+    }
+
+    @Test fun `a command inside another is not taken for its repeat, nor is what is printed next for part of the answer`() {
+        val node = FakeMeshNode(); val clock = FakeClock(); val cli = MeshCli(LateLink(node, clock, mutableMapOf("set name" to 20_000L)), clock); cli.send("ver")
+        assertIs<MeshCli.Reply.None>(cli.send("set name Fever")); assertEquals("v1.14.1 (Build: 01-Dec-2026)", (cli.send("ver", 30_000) as MeshCli.Reply.Text).text)
+        val busy = FakeLink { sent -> ("noise\r\n" + String(sent).trimEnd() + "\r\n12:00 U: RX, len=54\r\n  -> > 22\r\n12:01 U: RX, len=20\r\n").toByteArray() }
+        assertEquals("22", (MeshCli(busy, FakeClock()).get("tx") as MeshCli.Setting.Value).value)
+    }
+
+    @Test fun `a node that does not repeat what it is sent is understood as well`() {
+        val quiet = FakeLink { sent -> "  -> > ${String(sent).trim().substringAfter(' ')}\r\n".toByteArray() }; val cli = MeshCli(quiet, FakeClock())
+        for (key in listOf("name", "tx", "lat")) assertEquals(key, (cli.get(key) as MeshCli.Setting.Value).value)
+    }
+
     /** Reported by a user on a mesh that runs SF10: up to 2.1.1 the app read that as 1, and would not write it either. */
     @Test fun `every spreading factor, coding rate and bandwidth is read as it is`() {
         val radio = MeshCoreFields.byKey("radio")!!
